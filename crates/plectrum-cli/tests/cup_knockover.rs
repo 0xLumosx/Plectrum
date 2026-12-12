@@ -231,7 +231,8 @@ fn cli_diagnosis_and_regression_gate() {
         expected["compare"]["exit_code"].as_i64().unwrap(),
     );
     assert_comparison(&report, &expected);
-    let xml = fs::read_to_string(junit).unwrap();
+    let xml = fs::read_to_string(&junit).unwrap();
+    let _ = fs::remove_file(&junit);
     let doc = roxmltree::Document::parse(&xml).unwrap();
     let suite = doc.root_element();
     assert!(suite.has_tag_name("testsuite"));

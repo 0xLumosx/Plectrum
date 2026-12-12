@@ -7,14 +7,14 @@ edition.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-plectrum-compare = { path = "../plectrum-compare" }
+plectrum-compare.workspace = true
 plectrum-model.workspace = true
 plectrum-core.workspace = true
 plectrum-recorder.workspace = true
 clap.workspace = true
 
 [dev-dependencies]
-roxmltree = "0.20"
+roxmltree = "0.21"
 
 [[bin]]
 name = "plectrum"

@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-plectrum-kinematics = { path = "../plectrum-kinematics" }
+plectrum-kinematics.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
 plectrum-model.workspace = true

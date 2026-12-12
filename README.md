@@ -29,6 +29,6 @@
 
 - **M1（已完成 ✅）**：多速率模型、MCAP/CSV/JSONL 流式读写、有界水位线双路径诊断核心与 CLI。
 - **M2（已完成 ✅）**：`18 ns` C11/C++17 单头文件无锁 SPSC SHM 探针、Rust 探针、Sidecar MCAP 采集器与 10 项崩溃/满载压测闭环。
-- **新 M3（进行中 🚀）**：URDF `mimic` 正向运动学与默认契约导入、硬约束优先阶段契约 + 跨链路时序约束、三档冷启动、`plectrum compare` 回放回归门禁 + 本地 `plectrum mcp` 及核心 `skills/plectrum` Skill v1。
+- **新 M3（已完成 ✅）**：URDF `mimic` 正向运动学与默认契约导入、硬约束优先阶段契约 + 跨链路时序约束、三档冷启动、`plectrum compare` 回放回归门禁 + 本地 `plectrum mcp` 及核心 [skills/plectrum](skills/plectrum/SKILL.md) Skill v1（全仓 77 项测试全绿）。
 - **新 M4（待启动）**：真机多试验分簇统计回归、Foxglove 派生时间轴标记 MCAP、单文件交互式 HTML 报告、Python 薄绑定与 VLA 数采脏标签审计。
 - **新 M5（待启动）**：跨平台发行构建与 GitHub + Agensi 双渠道打包验收。
