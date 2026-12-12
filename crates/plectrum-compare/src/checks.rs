@@ -12,6 +12,13 @@ pub(super) fn incompatible(a: &RunFacts, b: &RunFacts) -> Vec<String> {
         (left.trial_id != right.trial_id, "trial_id"),
         (a.task != b.task, "task"),
         (left.criteria != right.criteria, "criteria"),
+        (left.contact_mode != right.contact_mode, "contact_mode"),
+        (
+            left.cross_chain_rules != right.cross_chain_rules,
+            "cross_chain_rules",
+        ),
+        (left.tip_links != right.tip_links, "tip_links"),
+        (left.urdf_sha256 != right.urdf_sha256, "urdf_xml"),
         (
             a.geometry.is_some() && b.geometry.is_some() && a.geometry != b.geometry,
             "hand or pair",
@@ -102,6 +109,7 @@ pub(super) fn incompatible(a: &RunFacts, b: &RunFacts) -> Vec<String> {
             (s.unit != t.unit, "unit"),
             (s.frame != t.frame, "frame"),
             (s.payload_kind != t.payload_kind, "payload_kind"),
+            (s.joint_names != t.joint_names, "joint_names"),
             (s.window != t.window, "window"),
             (upstream(s, left) != upstream(t, right), "upstream"),
         ] {
@@ -171,12 +179,14 @@ pub(super) fn violations(r: &Report) -> BTreeSet<Violation> {
     let mut events: BTreeSet<_> = r
         .findings
         .iter()
+        .filter(|f| !f.explained_by_contract)
         .map(|f| Violation {
             cycle_id: f.cycle_id.clone(),
             stage: f.stage.clone(),
             code: f.code,
             channel: f.channel,
             sample_id: Some(f.sample_id),
+            rule: f.cross_chain.as_ref().map(|timing| timing.name.clone()),
         })
         .collect();
     // Window-level failures (notably hold range) need not have a point finding.
@@ -195,6 +205,7 @@ pub(super) fn violations(r: &Report) -> BTreeSet<Violation> {
                     code,
                     channel: 0,
                     sample_id: None,
+                    rule: None,
                 });
             }
         }

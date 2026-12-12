@@ -99,13 +99,16 @@ impl Comparison {
                 for v in events {
                     writeln!(
                         out,
-                        "- {} · {} · {} · channel {}{}",
+                        "- {} · {} · {} · channel {}{}{}",
                         cell(&v.cycle_id),
                         cell(&v.stage),
                         v.code,
                         v.channel,
                         v.sample_id
-                            .map_or_else(String::new, |s| format!(" · sample {s}"))
+                            .map_or_else(String::new, |s| format!(" · sample {s}")),
+                        v.rule
+                            .as_ref()
+                            .map_or_else(String::new, |rule| format!(" · rule {}", cell(rule)))
                     )
                     .unwrap();
                 }

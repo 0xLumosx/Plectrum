@@ -13,6 +13,10 @@ use std::{
 
 const CSV: &str = include_str!("../../plectrum-core/tests/data/trace.csv");
 const RUN: &str = include_str!("../../plectrum-core/tests/data/run.json");
+const CUP: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../benchmark/scenarios/arm_hand_cup_knockover"
+);
 
 struct Case(PathBuf);
 
@@ -493,4 +497,128 @@ fn native_tracking_gates_channels_individually_and_checks_units() {
             .to_string()
             .contains("unit differs")
     );
+}
+
+#[test]
+fn replay_requires_the_same_diagnostic_configuration() {
+    let case = Case::new();
+    let baseline = format!("{CUP}/baseline.mcap");
+    let config = format!("{CUP}/baseline_run.json");
+    let run: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    let mut rules = run["cross_chain_rules"].clone();
+    rules[0]["min_margin_ns"] = json!(0);
+    for (field, value) in [
+        ("contact_mode", json!({"object": {}})),
+        ("cross_chain_rules", rules),
+        ("tip_links", json!(["finger_left_tip", "finger_right_tip"])),
+        (
+            "urdf_xml",
+            json!(format!("{}\n", run["urdf_xml"].as_str().unwrap())),
+        ),
+    ] {
+        let mut changed = run.clone();
+        changed[field] = value;
+        case.write("trial.json", changed.to_string());
+        let report = case.json(
+            &[
+                &baseline,
+                &baseline,
+                "--baseline-config",
+                &config,
+                "--candidate-config",
+                "trial.json",
+                "--fail-on",
+                "inconclusive",
+            ],
+            3,
+        );
+        assert_eq!(report["tier"], "descriptive_comparison");
+        assert_eq!(
+            report["incomparability_reasons"],
+            json!([format!("{field} differs")])
+        );
+    }
+}
+
+#[test]
+fn replay_gates_contract_changes_and_distinguishes_timing_rules() {
+    let case = Case::new();
+    let baseline = format!("{CUP}/baseline.mcap");
+    let candidate = format!("{CUP}/candidate.mcap");
+    let base = fs::read(format!("{CUP}/baseline_run.json")).unwrap();
+    let run: Value = serde_json::from_slice(&base).unwrap();
+    case.write("reference.json", base);
+    let compare = |right: &str, config: &Value, gate| {
+        case.write("trial.json", config.to_string());
+        case.json(
+            &[
+                &baseline,
+                right,
+                "--baseline-config",
+                "reference.json",
+                "--candidate-config",
+                "trial.json",
+                "--fail-on",
+                gate,
+            ],
+            3,
+        )
+    };
+    let mut changed = run.clone();
+    let limiter = changed["streams"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|s| s["name"] == "hand_limiter")
+        .unwrap();
+    limiter["contract"]["r_max"] = json!([1.0]);
+    limiter["contract"]["bounds"] = json!([[0.0, 0.3]]);
+    let report = compare(&baseline, &changed, "new_hard_violation");
+    assert_eq!(report["tier"], "strict_replay");
+    assert!(report["earliest_differing_stage"].is_null());
+    let violations = report["new_hard_violations"].as_array().unwrap();
+    for code in ["contract_overspeed", "contract_out_of_bounds"] {
+        assert!(
+            violations
+                .iter()
+                .any(|v| v["stage"] == "hand_limiter" && v["code"] == code)
+        );
+    }
+    let mut changed = run.clone();
+    let limiter = changed["streams"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|s| s["name"] == "hand_limiter")
+        .unwrap();
+    limiter["contract"]["r_max"] = json!([3.0]);
+    let report = compare(&baseline, &changed, "regression");
+    assert_eq!(report["tier"], "strict_replay");
+    assert!(
+        report["new_hard_violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| {
+                v["stage"] == "hand_limiter" && v["code"] == "contract_unexplained_deviation"
+            })
+    );
+
+    let mut changed = run;
+    let mut stricter = changed["cross_chain_rules"][0].clone();
+    stricter["name"] = json!("stricter_lead");
+    stricter["min_margin_ns"] = json!(30_000_000);
+    changed["cross_chain_rules"]
+        .as_array_mut()
+        .unwrap()
+        .push(stricter);
+    case.write("reference.json", changed.to_string());
+    for gate in ["new_hard_violation", "regression"] {
+        let report = compare(&candidate, &changed, gate);
+        assert_eq!(report["paired_cycles"][0]["transition"], "fail -> fail");
+        let violations = report["new_hard_violations"].as_array().unwrap();
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0]["code"], "cross_chain_timing_violated");
+        assert_eq!(violations[0]["rule"], "hand_closed_before_arm_lift");
+    }
 }

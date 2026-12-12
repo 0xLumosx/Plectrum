@@ -398,6 +398,41 @@ fn urdf_validation_injects_only_unspecified_contract_parameters() {
 }
 
 #[test]
+fn scalar_joint_names_enable_defaults_without_tips() {
+    let mut run = tracking();
+    run.urdf_xml = Some(SLIDER.into());
+    run.use_urdf_limits = true;
+    for stream in &mut run.streams {
+        stream.unit = "m".into();
+    }
+    run.streams[1].joint_names = vec!["slide".into()];
+    run.validate().unwrap();
+    let command = run.stream("command").unwrap();
+    let contract = command.contract.as_ref().unwrap();
+    assert_eq!(contract.r_max, Some(vec![1.]));
+    assert_eq!(contract.bounds, Some(vec![[0., 0.025]]));
+    assert!(run.stream("target").unwrap().contract.is_none());
+
+    let mut invalid = tracking();
+    invalid.streams[1].joint_names = vec!["first".into(), "second".into()];
+    assert!(
+        invalid
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("channel count")
+    );
+
+    run.streams[1].payload_kind = PayloadKind::TipsXyzMm;
+    assert!(
+        run.validate()
+            .unwrap_err()
+            .to_string()
+            .contains("tips_xyz_mm")
+    );
+}
+
+#[test]
 fn mixed_joint_limits_follow_the_declared_channel_order() {
     let mut r = tracking();
     r.use_urdf_limits = true;
@@ -412,17 +447,32 @@ fn mixed_joint_limits_follow_the_declared_channel_order() {
     </joint></robot>"#
             .into(),
     );
-    for s in &mut r.streams {
-        s.payload_kind = PayloadKind::JointStateF64;
-        s.joint_names = vec!["wrist".into(), "elbow".into()];
+    for kind in [PayloadKind::JointStateF64, PayloadKind::F64Vector] {
+        let mut run = r.clone();
+        for s in &mut run.streams {
+            s.payload_kind = kind;
+            s.joint_names = vec!["wrist".into(), "elbow".into()];
+        }
+        run.validate().unwrap();
+        let c = run.stream("command").unwrap().contract.as_ref().unwrap();
+        assert_eq!(c.r_max, Some(vec![5., 2.]));
+        assert_eq!(c.bounds, Some(vec![[f64::MIN, f64::MAX], [-1., 1.]]));
+        let encoded = serde_json::to_vec(&run).unwrap();
+        let restored = legacy::parse_run(&encoded).unwrap();
+        assert_eq!(run.streams, restored.streams);
+        if kind == PayloadKind::F64Vector {
+            let mut engine = Engine::new(run, Limits::default(), false).unwrap();
+            let mut frame = scalar(1, 0, 0, 0.);
+            frame.payload = Payload::F64Vector(vec![0.]);
+            assert!(
+                engine
+                    .push(frame)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("channel count")
+            );
+        }
     }
-    r.validate().unwrap();
-    let c = r.stream("command").unwrap().contract.as_ref().unwrap();
-    assert_eq!(c.r_max, Some(vec![5., 2.]));
-    assert_eq!(c.bounds, Some(vec![[f64::MIN, f64::MAX], [-1., 1.]]));
-    let encoded = serde_json::to_vec(&r).unwrap();
-    let restored = legacy::parse_run(&encoded).unwrap();
-    assert_eq!(r.streams, restored.streams);
 }
 
 fn stalled(load: f64, velocity: f64) -> Vec<Observation> {

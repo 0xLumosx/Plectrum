@@ -75,6 +75,8 @@ pub struct Violation {
     pub code: &'static str,
     pub channel: usize,
     pub sample_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
 }
 
 #[derive(Serialize)]

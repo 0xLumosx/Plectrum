@@ -64,7 +64,7 @@ impl Stream {
         use_limits: bool,
         tips: Option<&[String; 2]>,
     ) -> Result<()> {
-        let pinch = task == Task::Pinch;
+        let pinch = task == Task::Pinch && self.payload_kind == PayloadKind::JointStateF64;
         if pinch || use_limits {
             ensure!(
                 !self.joint_names.is_empty(),
@@ -136,7 +136,7 @@ impl Stream {
     fn channels(&self) -> Option<usize> {
         match self.payload_kind {
             PayloadKind::ScalarF64 | PayloadKind::TipsXyzMm => Some(1),
-            PayloadKind::JointStateF64 if !self.joint_names.is_empty() => {
+            PayloadKind::F64Vector | PayloadKind::JointStateF64 if !self.joint_names.is_empty() => {
                 Some(self.joint_names.len())
             }
             _ => self.contract.as_ref().and_then(|c| {
@@ -201,19 +201,18 @@ impl Run {
         let target_unit = target.unit.clone();
         let target_count = target.channels();
         for s in &mut self.streams {
-            if s.payload_kind == PayloadKind::JointStateF64 {
+            ensure!(
+                s.joint_names.is_empty() || s.payload_kind != PayloadKind::TipsXyzMm,
+                "{} tips_xyz_mm cannot carry joint_names",
+                s.name
+            );
+            if s.payload_kind == PayloadKind::JointStateF64 || !s.joint_names.is_empty() {
                 s.configure_joints(
                     model.as_ref(),
                     self.task,
                     self.use_urdf_limits,
                     self.tip_links.as_ref(),
                 )?;
-            } else {
-                ensure!(
-                    s.joint_names.is_empty(),
-                    "{} joint_names requires joint_state_f64",
-                    s.name
-                );
             }
             if self.task == Task::Tracking {
                 ensure!(
