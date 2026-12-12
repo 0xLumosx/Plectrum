@@ -197,6 +197,59 @@ fn standalone(directory: &Path, python: &Python<'_>) -> Result<()> {
         "pseudoreplication and coverage audit failed: {compare}"
     );
     python.run(&["compare", &a, &b, "--fail-on", "coverage_drop"], 3)?;
+
+    let trial = |id: &str| {
+        let mut run = report.clone();
+        run["trial_id"] = json!(id);
+        run
+    };
+    let mut experimental = json!({
+        "schema": "plectrum.compare.v1", "tier": "experimental_trial_comparison",
+        "baseline": trial("a1"), "additional_baseline": [trial("a2"), trial("a3")],
+        "candidate": trial("b1"), "additional_candidate": [trial("b2"), trial("b3")],
+        "attribution_allowed": true, "inconclusive": false, "regression": true,
+        "new_hard_violations": [{"stage": "limiter", "code": "contract_overspeed"}],
+    });
+    let path = write_json(directory, "experimental-comparison.json", &experimental)?;
+    let result = python.run(
+        &["audit-compare", &path, "--fail-on", "new_hard_violation"],
+        3,
+    )?;
+    ensure!(
+        result["tier"] == "experimental_trial_comparison"
+            && result["independent_trials"] == json!({"baseline": 3, "candidate": 3})
+            && result["attribution_allowed"] == true
+            && result["inconclusive"] == false
+            && result["regression"] == true
+            && result["new_hard_violations"] == experimental["new_hard_violations"],
+        "experimental comparison lost evidence: {result}"
+    );
+    experimental["new_hard_violations"] = json!([]);
+    experimental["regression"] = json!(false);
+    experimental["coverage_issues"] = json!(["lower cluster-weighted match rate"]);
+    experimental["inconclusive"] = json!(true);
+    let path = write_json(directory, "experimental-comparison.json", &experimental)?;
+    let result = python.run(&["audit-compare", &path, "--fail-on", "regression"], 3)?;
+    ensure!(
+        result["attribution_allowed"] == true
+            && result["inconclusive"] == true
+            && result["coverage_degraded"] == true
+            && result["regression"] == true,
+        "experimental coverage or inconclusive verdict lost: {result}"
+    );
+    experimental["additional_candidate"][1]["trial_id"] = json!("b2");
+    experimental["inconclusive"] = json!(false);
+    let path = write_json(directory, "experimental-comparison.json", &experimental)?;
+    let result = python.run(&["audit-compare", &path, "--fail-on", "inconclusive"], 3)?;
+    ensure!(
+        result["independent_trials"] == json!({"baseline": 3, "candidate": 2})
+            && result["insufficient_independent_trials"] == true
+            && result["attribution_allowed"] == false
+            && result["inconclusive"] == true
+            && result["regression"].is_null(),
+        "experimental comparison accepted repeated trials: {result}"
+    );
+
     let error = python.run(&["diagnose", "capture.mcap"], 2)?;
     ensure!(
         error["error"]

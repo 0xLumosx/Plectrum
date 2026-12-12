@@ -10,6 +10,7 @@ permissions:
 
 env:
   RUSTUP_TOOLCHAIN: "1.100.1"
+  PYO3_PYTHON: python3
 
 jobs:
   quality:

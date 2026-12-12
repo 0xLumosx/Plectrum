@@ -98,6 +98,14 @@ demo = plectrum_py.demo()
 assert isinstance(demo, dict) and demo["run_id"] == "synthetic-multirate"
 assert plectrum_py.demo(format="md").startswith('# Plectrum')
 
+for html in (
+    plectrum_py.diagnose(trace, format="html"),
+    plectrum_py.compare(trace, trace, format="html"),
+    plectrum_py.demo(format="html"),
+):
+    assert isinstance(html, str) and html.lower().startswith("<!doctype html>")
+    assert "</html>" in html and '<script src=' not in html
+
 def raises(expected, function, *args, **kwargs):
     try:
         function(*args, **kwargs)
@@ -105,10 +113,10 @@ def raises(expected, function, *args, **kwargs):
         return
     raise AssertionError(f"{function.__name__} did not raise {expected.__name__}")
 
-raises(ValueError, plectrum_py.diagnose, trace, format="html")
-raises(ValueError, plectrum_py.compare, trace, trace, format="html")
+raises(ValueError, plectrum_py.diagnose, trace, format="xml")
+raises(ValueError, plectrum_py.compare, trace, trace, format="xml")
 raises(ValueError, plectrum_py.compare, trace, trace, fail_on="invalid")
-raises(ValueError, plectrum_py.demo, format="html")
+raises(ValueError, plectrum_py.demo, format="xml")
 raises(RuntimeError, plectrum_py.inspect, trace + ".missing.mcap")
 "#
     ));

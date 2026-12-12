@@ -96,7 +96,27 @@ cd benchmark/scenarios/arm_hand_cup_knockover
   --junit ci-plectrum.xml
 ```
 
-### 3. `18 ns` C11 / C++17 实时探针 + Sidecar MCAP 录制
+### 3. 离线报告、多试验比较与 VLA 标签审计
+
+将 `plectrum` 加入 `PATH` 后，可生成离线单文件 HTML 报告和独立的覆盖层 MCAP。在 Foxglove 中将覆盖层与原始录制一起载入查看时间轴标记。
+
+```bash
+plectrum diagnose recording.mcap --format html --out report.html \
+  --foxglove-overlay overlay.mcap
+```
+
+Tier-2 统计比较需要可比的独立试验。同一试验的所有片段保留同一个 `trial_id`，重复周期和导出都归入原试验簇。两侧也可以分别传入 [试验清单 JSON](crates/plectrum-compare/README.md)。
+
+```bash
+plectrum compare b1.mcap c1.mcap \
+  --baseline-trial b2.mcap --baseline-trial b3.mcap \
+  --candidate-trial c2.mcap --candidate-trial c3.mcap \
+  --min-trials 3 --fail-on regression
+```
+
+[`plectrum_py` Python 薄绑定](crates/plectrum-py/README.md) 提供检查、诊断、比较和演示入口。[`vla_action_clipping_dirty_labels` 基准](benchmark/scenarios/vla_action_clipping_dirty_labels/README.md) 覆盖可保留的干净标签、需要重标或裁剪的合规限幅片段，以及必须剔除的超速故障录制。
+
+### 4. `18 ns` C11 / C++17 实时探针 + Sidecar MCAP 录制
 
 先启动独立进程采集器（若采集器未启动或意外退出，探针自动退化为极速空操作，绝不阻塞实时控制线程）：
 
@@ -141,7 +161,16 @@ plectrum_probe_release(&lane);
 plectrum_probe_detach(&probe);
 ```
 
-### 4. 配置 AI Agent 工作流（MCP + Skill）
+### 5. 配置 AI Agent 工作流（MCP + Skill）
+
+使用 Skills CLI 全局安装，或运行 Codex `skill-installer` 的脚本。
+
+```bash
+npx skills add 0xLumosx/Plectrum -g -y
+install-skill-from-github.py --repo 0xLumosx/Plectrum --ref main --path skills/plectrum
+```
+
+Plectrum 用录制和契约定位首次有证据支持的偏差。定位后，重定向或标定交由 `dex-retargeting-debug`，约束 IK 交由 `dex-ik-design-debug`，环路动态交由 `impedance-gain-tuning`。[`0xLumosx/dex-robotics-skills`](https://github.com/0xLumosx/dex-robotics-skills)
 
 在支持 MCP 的客户端（Claude Code / Codex / Cursor / Antigravity）中接入本地零外部依赖的 `stdio` 服务：
 
@@ -157,6 +186,17 @@ plectrum_probe_detach(&probe);
 ```
 
 配合仓库内置的 [skills/plectrum/SKILL.md](skills/plectrum/SKILL.md) 技能包，即可让 Agent 自动完成 URDF 契约提取、三档插桩、跨模块分诊、源码回归定位与 CI 门禁配置。
+
+### 6. Agensi 打包与双模式校验
+
+```bash
+cargo build --release -p plectrum-cli
+cargo run -p xtask -- pack-agensi
+cargo run -p xtask -- verify-agensi --zip target/agensi/plectrum-diagnostics.zip \
+  --plectrum-bin target/release/plectrum
+```
+
+校验器分别以独立 Python 和本地引擎模式运行打包后的 Skill。
 
 ### CLI 退出码约定
 
@@ -181,7 +221,8 @@ Plectrum/
 │   ├── plectrum-kinematics/            # 纯 Rust 树结构 URDF 正向运动学（支持 <mimic> 与 <limit> 提取）
 │   ├── plectrum-model/                 # 多速率 Run/Stream/Observation 数据模型、阶段契约与二维证据等级
 │   ├── plectrum-core/                  # 有界水位线双路径 DAG 诊断核心与 CSV/JSONL/MCAP 流式适配器
-│   ├── plectrum-compare/               # 无损 StrictReplay / Descriptive A/B 回归比较与 JUnit CI 门禁
+│   ├── plectrum-compare/               # 严格回放、多试验统计比较与 JUnit 门禁
+│   ├── plectrum-py/                    # Python 薄绑定
 │   └── plectrum-cli/                   # 统一 `plectrum` CLI（`record` / `inspect` / `diagnose` / `compare` / `mcp` / `demo`）
 ├── skills/plectrum/                    # 一等公民 Agent 工作流 Skill、排障矩阵与报告模板
 ├── benchmark/scenarios/                # 可复现跨模块分诊与回归基准场景（含臂-手协同碰倒杯子基准）
@@ -200,8 +241,8 @@ Plectrum/
 - [x] **M1**：多速率领域模型、MCAP/CSV/JSONL 流式读写、有界水位线双路径 DAG 诊断核心与 CLI。
 - [x] **M2**：`18 ns` C11/C++17 单头文件无锁 SPSC SHM 探针、Rust 探针、隔离式 MCAP Sidecar 采集器与 10 项崩溃/满环故障注入压测。
 - [x] **M3**：纯 Rust URDF `<mimic>` 正向运动学与默认契约导入、硬约束优先 4 参数阶段契约、跨链路协同时序规则、三档冷启动、无状态 `compare` CI 门禁、`plectrum mcp` 与 `skills/plectrum` v1。
-- [ ] **M4**：真机多试验分簇统计回归（按 Trial 分簇自助法 + Hodges–Lehmann 位移估计）、Foxglove 派生事件覆盖层 MCAP、单文件交互式 HTML 报告、`plectrum-py` 薄绑定与 VLA 数采动作截断审计工作流。
-- [ ] **M5**：跨平台静态二进制发行流水线与 GitHub + Agensi 双渠道商业技能包打包验收。
+- [x] **M4**：真机多试验分簇统计回归（按 Trial 分簇自助法 + Hodges–Lehmann 位移估计）、Foxglove 派生事件覆盖层 MCAP、单文件交互式 HTML 报告、`plectrum-py` 薄绑定与 VLA 数采动作截断审计工作流。
+- [x] **M5**：跨平台静态二进制发行流水线与 GitHub + Agensi 双渠道商业技能包打包验收。
 
 ## 开源与许可策略（Open-Core）
 

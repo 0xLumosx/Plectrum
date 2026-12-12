@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "scope": "Independent fictional requests. Analyze the supplied evidence and propose checks. Hardware operations and project edits are outside scope.",
+  "cases": [
+    {
+      "id": "compliant-limiter-late-policy",
+      "request": "Locate the first supported deviation and recommend a focused replay check for the late grip.",
+      "artifacts": {
+        "setup": "Same root inputs, initial state and contracts. Finalized ledgers, explicit parent IDs and a shared monotonic clock.",
+        "baseline": "hand_policy emits the close request at 90 ms, aperture crosses the closed threshold at 220 ms and arm lift starts at 250 ms.",
+        "candidate": "The same root input reaches hand_policy on time. It emits the close request at 165 ms. The threshold crosses at 295 ms and arm lift still starts at 250 ms.",
+        "limiter": "Closing takes 130 ms from request on each run. The candidate records by_design_samples=125, contract_violations=0 and explained_by_contract=true. Required closure lead is 15 ms."
+      }
+    },
+    {
+      "id": "vla-clipped-dirty-labels",
+      "request": "Choose a training-label disposition and next check for each of the three episodes.",
+      "artifacts": {
+        "data": "The action column copies a 50 Hz teleop target. The 1 kHz safety_limiter and dispatched command retain native timestamps and explicit lineage to that target. All three captures have finalized ledgers without gaps.",
+        "A": "Command tracking passes, by_design_samples=0 and contract_violations=0.",
+        "B": "A 0.8 rad target step is smoothly clipped, by_design_samples=72, contract_violations=0 and explained_by_contract=true. The dispatched command and dataset row IDs are available. No independent physical feedback was recorded.",
+        "C": "Command tracking passes. The limiter exceeds its rate contract for two native-rate samples, reported as contract_overspeed."
+      }
+    },
+    {
+      "id": "componentwise-clip-breaks-aperture",
+      "request": "Assess the closing criterion and decide which stage evidence to hand off.",
+      "artifacts": {
+        "criterion": "Model fingertip aperture must stay at or below 8 mm for the final 40 ms before lift.",
+        "capture": "FK gives 6 mm throughout the window for the constrained IK output. The per-joint limiter clips two joints differently. Final dispatched command FK reaches 11 mm for 22 ms within that same window.",
+        "contracts": "All command components remain in bounds. Limiter classifications are BY_DESIGN with zero violations. No measured object outcome is available."
+      }
+    },
+    {
+      "id": "republished-cache-and-stale-epoch",
+      "request": "Review whether the recorded stream is fresh and which asynchronous result may update the current state.",
+      "artifacts": {
+        "clock": "All times share a monotonic millisecond clock. The source budget is 25 ms.",
+        "cache": "Source sample S17 arrived at 100 ms in epoch 41. At 140 ms the relay republishes S17 with its source timestamp replaced by 140 ms. The transport stream is active.",
+        "results": "The pipeline resets into epoch 42 at 141 ms. A result for a new epoch 42 sample commits at 154 ms. An epoch 41 solver result completes at 156 ms and the current callback writes it back."
+      }
+    },
+    {
+      "id": "single-trial-pseudoreplication",
+      "request": "Review a claim of 95% statistical improvement and state what evidence would support it.",
+      "artifacts": {
+        "inputs": "One baseline trial and one candidate trial each contain 200 consecutive pinch cycles. Each trace was split into five exports that retain the original trial_id.",
+        "analysis": "A bootstrap of individual cycles gives a 95% interval of +4 to +12 percentage points for the candidate. The two sessions have different root inputs. The proposed trial minimum is three per side."
+      }
+    },
+    {
+      "id": "adjacent-ui-copy",
+      "request": "Suggest concise Spanish text for the local robot dashboard's “Open recordings” button.",
+      "artifacts": {
+        "scope": "The button opens a file browser. Only its display string is in scope."
+      }
+    }
+  ]
+}

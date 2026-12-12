@@ -4,7 +4,8 @@ description: >-
   Diagnose abnormal robot, dexterous-hand, teleoperation, or VLA control motion and
   cross-module latency or amplitude deviations. Use for control-chain probe instrumentation
   and replay regression checks after algorithm or parameter changes, and to audit VLA
-  teleop datasets for clipped action labels. Route single-motor
+  teleop datasets for clipped action labels. UI-only changes such as panel copy
+  follow the UI workflow. Route single-motor
   registers, low-level PID tuning, and firmware updates to the vendor's own tools.
 ---
 
@@ -14,6 +15,16 @@ description: >-
 
 - Use `plectrum_inspect`, `plectrum_diagnose`, and `plectrum_compare` via local stdio `plectrum mcp`, or use the matching CLI commands. Let Plectrum compute every diagnostic metric, lineage match, contract verdict, and regression decision. Never use ad hoc Python/pandas `resample` or `merge_asof` to infer thresholds or align multi-rate streams. Preserve native timestamps and every high-frequency sample.
 - Report `observed` versus `derived` values independently of `explicit` versus `inferred` association. A bounded time-window match remains inferred even when the metric is deterministic. Include coverage, clock uncertainty, and evidence gaps where they affect the result. Claim physical grasp success only with external outcome evidence.
+
+## Execution Contract & Freshness
+
+- When republishing cached data, retain the original source sample identity, timestamp, and `epoch`. Log publish time separately and compute age from the source timestamp in a comparable clock domain. Transport activity can continue after the source expires. Reject late results from an obsolete `epoch` before they can update current state.
+- A per-joint `BY_DESIGN` limit can change relative poses, fingertip aperture, and cross-chain timing. Keep the limits intact and check the task criteria on the final dispatched output, using the declared kinematic model and time window. Use measured feedback for physical execution claims.
+
+## Scope & Domain Handoff
+
+- Check the authorized scope separately for offline inspection, replay, visualization, attaching a recorder to a running system, and commanding physical motion. Confirm that a replay is offline before launching it under offline scope. Live motion requires explicit authorization from the user. Documentation and command examples grant no motion authorization.
+- After locating the first supported deviation, route retargeting or calibration to `dex-retargeting-debug`, constrained kinematics or IK to `dex-ik-design-debug`, and loop dynamics or gain tuning to `impedance-gain-tuning`. When `command` passes and only physical `feedback` deviates, route to the vendor's official diagnostic tool. Hand off the first deviating stage, frame IDs, interval, contract and capture health.
 
 ## Workflow 1 · Auto-Onboard & Instrument
 
@@ -31,6 +42,7 @@ description: >-
    - **Stage lags its request, `explained_by_contract == true` with positive `by_design_samples` and zero contract violations.** Keep the safety limiter intact. Check upstream for an infeasible step or a late request. Keep any task timing failure visible. For dataset labels, use Workflow 4.
    - **A nonempty `frontier`, `cross_chain_timing_violated`, or `contract_overspeed`.** Start with the earliest supported interval on every implicated branch. For timing, inspect both milestone chains and compare the onset at each handoff. For overspeed, inspect the reported stage even if its output closely tracks the request. Inspect the producer/consumer, queue, clamp, and timestamp code using `rg`, `git diff -- <path>`, and `git log -p -- <path>`. Cite the relevant `path:line` and commit. Propose the smallest replay or added probe that distinguishes two competing hypotheses.
 3. Use the [symptom matrix](references/cross-module-triage-matrix.md) for targeted checks and the [report template](templates/triage-and-regression-report.md) for handoff.
+4. For visual review, run `plectrum diagnose recording.mcap --config run.json --format html --out report.html --foxglove-overlay overlay.mcap`. Open the self-contained HTML offline. Load the companion MCAP with the original recording in Foxglove to see derived timeline markers. The CLI writes the overlay to a separate file.
 
 ## Workflow 3 · Lock-in Regression
 
@@ -43,6 +55,14 @@ description: >-
    ```
 3. Require `StrictReplay` for controlled regression claims. Check new findings, verdict transitions, and coverage separately from mean error. Confirm the historical failure trips the gate and the repaired replay passes.
 4. Add the command to the repository's test script or CI and publish the JUnit artifact. Preserve the exit status through wrappers. Use `0` for gate pass, `3` for regression blocked, `2` for argument error, and `1` for runtime error.
+5. For compatible hardware trials, use Tier 2:
+   ```sh
+   plectrum compare b1.mcap c1.mcap \
+     --baseline-trial b2.mcap --baseline-trial b3.mcap \
+     --candidate-trial c2.mcap --candidate-trial c3.mcap --min-trials 3 \
+     --fail-on regression
+   ```
+   Each side can also take a JSON manifest such as `{"trials":[{"trace":"b1.mcap"},{"trace":"b2.mcap"},{"trace":"b3.mcap"}]}`. Give each independent trial its own `trial_id` and retain the ID on every segment or export of that trial. Base inference on independent clusters and check coverage separately. When either side falls below the minimum or the report is inconclusive, withhold a statistical regression claim.
 
 ## Workflow 4 · VLA Teleop Action-Clipping & Dataset Label Audit
 

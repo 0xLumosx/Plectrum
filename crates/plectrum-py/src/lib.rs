@@ -11,6 +11,7 @@ use std::{fmt::Display, path::Path};
 enum Format {
     Json,
     Markdown,
+    Html,
 }
 
 impl Format {
@@ -18,7 +19,10 @@ impl Format {
         match format {
             "json" => Ok(Self::Json),
             "md" => Ok(Self::Markdown),
-            _ => Err(PyValueError::new_err("format must be 'json' or 'md'")),
+            "html" => Ok(Self::Html),
+            _ => Err(PyValueError::new_err(
+                "format must be 'json', 'md' or 'html'",
+            )),
         }
     }
 
@@ -26,6 +30,7 @@ impl Format {
         match self {
             Self::Json => Ok(load_json(py, report.json())?.into_any()),
             Self::Markdown => Ok(PyString::new(py, &report.markdown()).into_any()),
+            Self::Html => Ok(PyString::new(py, &report.html()).into_any()),
         }
     }
 }
@@ -53,7 +58,7 @@ fn inspect<'py>(
     load_json(py, report.json())
 }
 
-/// Diagnose a trace and return its report as a dictionary or Markdown.
+/// Diagnose a trace and return a dictionary, Markdown, or HTML.
 #[pyfunction(signature = (trace, config=None, format="json"))]
 fn diagnose<'py>(
     py: Python<'py>,
@@ -93,6 +98,7 @@ fn compare<'py>(
     match format {
         Format::Json => Ok(load_json(py, report.json())?.into_any()),
         Format::Markdown => Ok(PyString::new(py, &report.markdown()).into_any()),
+        Format::Html => Ok(PyString::new(py, &report.html()).into_any()),
     }
 }
 

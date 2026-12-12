@@ -1,0 +1,6 @@
+interface:
+  display_name: "Plectrum Control-Chain Diagnostics"
+  short_description: "Trace multi-rate robotic pipeline deviations, audit VLA labels, and gate regressions"
+  default_prompt: "Use $plectrum to inspect, diagnose, or regression-gate this robotic control pipeline within its stated scope, reporting deterministic evidence and stage contracts."
+policy:
+  allow_implicit_invocation: true

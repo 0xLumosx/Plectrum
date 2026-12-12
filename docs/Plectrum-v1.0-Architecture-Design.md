@@ -80,6 +80,7 @@ Plectrum/
 ├── Cargo.toml                      # Rust Workspace 根配置
 ├── CMakeLists.txt                  # C/C++17 Header-only 探针编译检查与跨语言互操作测试
 ├── README.md
+├── README.zh-CN.md
 ├── LICENSE-APACHE                  # Open-Core 开源组件许可 (wire / probes)
 ├── LICENSE-MIT
 ├── include/
@@ -92,13 +93,15 @@ Plectrum/
 │   ├── plectrum-kinematics/        # 纯 Rust 轻量 URDF 树正向运动学 (含 mimic) 与默认限位契约提取
 │   ├── plectrum-core/              # 双路径水位线引擎、硬约束优先阶段契约、跨链路时序、DAG 定位
 │   ├── plectrum-compare/           # 无状态三级 A/B 回归比较、覆盖率门禁、JUnit 导出
-│   ├── plectrum-py/                # PyO3 Python SDK 薄绑定 (M4 按需)
+│   ├── plectrum-py/                # PyO3 Python SDK 薄绑定
 │   └── plectrum-cli/               # 单一二进制：record / inspect / diagnose / compare / demo / mcp
 ├── skills/
 │   └── plectrum/                   # [一等公民] 核心 Agentic Workflow Skill (自动接入 / 分诊追源码 / 回归固化)
 │       ├── SKILL.md
+│       ├── agents/openai.yaml
 │       ├── references/
-│       └── templates/
+│       ├── templates/
+│       └── tests/                 # 独立行为评测流程、用例与评分准则
 ├── integrations/
 │   ├── foxglove/                   # 派生伴随 MCAP (foxglove.Event) 映射与布局模板
 │   └── agensi/                     # Agensi 商业化专业诊断 Skill 套件配置与打包模板
@@ -109,9 +112,6 @@ Plectrum/
 └── docs/
     ├── Plectrum-v1.0-Architecture-Design.md
     ├── M1-M2-Wire-and-MCAP-Contract.md
-    ├── reviews/
-    └── references/
-```
     ├── reviews/v0.1-Three-Way-Peer-Review.md
     └── references/Plectrum-v0.1-Design.md
 ```
@@ -308,5 +308,5 @@ Slot Frame Layout:
 | **M1 · 协议与双路径流式核心** | **已完成 ✅** | `plectrum-model`、MCAP/CSV/JSONL 读写、有界水位线双路径求值引擎、`inspect/diagnose/demo` CLI | 手算基准、缺口区间退化、独立时钟反例、`73 ms` 高频瞬态毛刺、DAG 并行前沿与三重内存上限测试全绿 |
 | **M2 · 18ns 实时探针与 SHM 采集** | **已完成 ✅** | 单文件 `plectrum_probe.h`（C11/C++17/20）、`plectrum-probe`、每线程 SPSC POSIX SHM、`plectrum-recorder`、三阶段完整性账本 | 实测热路径 C++17 `P50=18ns/P99=28ns`、Rust `P50=15ns/P99=22ns`；10 项崩溃/满载/回绕压测与 C++17→SHM→MCAP→CLI 端到端全绿 |
 | **新 M3 · 核心分诊+回放回归闭环 & Skill v1** | **已完成 ✅** | ① `plectrum-kinematics`（URDF + `mimic` + 默认限位契约提取）；② 硬约束优先 4 参数阶段契约 + **跨链路协同时序约束** + 三档冷启动（含源时间戳血缘透传适配）；③ **提前落地的 `plectrum compare`（Tier-1 严格回放对比 + 覆盖率门禁 + `--fail-on` / JUnit）** + 本地 stdio `plectrum mcp`；④ **一等公民 `skills/plectrum`（自动接入 / 分诊追源码 / 回归固化三大工作流）** | 跑通“臂 `250ms` 提起 vs 手因策略晚 `70ms` + 合法限速至 `300ms` 闭合导致碰倒物体”的完整跨模块分诊与 `compare` 回归拦截闭环；通过 `CLI + MCP + Skill` 端到端 77 项测试实测 |
-| **新 M4 · 真机多试验统计、可视化协同与数采审计** | 待启动 | Tier-2 真机多试验分簇统计比较（Cluster Bootstrap + Hodges-Lehmann 位移）、Foxglove 派生时间轴标记 MCAP、单文件交互式 HTML 报告、按需 `plectrum-py` Python 绑定及 VLA 数采“限幅饱和脏标签”专项 Skill 工作流 | 多试验防伪重复统计与覆盖率恶化门禁全绿；Foxglove 叠加层与交互 HTML 报告开箱即用 |
-| **新 M5 · GitHub + Agensi 双渠道商业发布** | 待启动 | 跨平台预编译发行流水线（Linux `x86_64` / Jetson `aarch64` / macOS）、`integrations/agensi` 商业工作流套件及 `xtask pack-agensi / verify-agensi` | GitHub 独立安装体验与 Agensi 纯文本合规打包校验双双通过 |
+| **新 M4 · 真机多试验统计、可视化协同与数采审计** | **已完成 ✅** | Tier-2 真机多试验分簇统计比较（Cluster Bootstrap + Hodges-Lehmann 位移）、Foxglove 派生时间轴标记 MCAP、单文件交互式 HTML 报告、按需 `plectrum-py` Python 绑定及 VLA 数采“限幅饱和脏标签”专项 Skill 工作流 | 多试验防伪重复统计与覆盖率恶化门禁全绿；Foxglove 叠加层与交互 HTML 报告开箱即用 |
+| **新 M5 · GitHub + Agensi 双渠道商业发布** | **已完成 ✅** | 跨平台预编译发行流水线（Linux `x86_64` / Jetson `aarch64` / macOS）、`integrations/agensi` 商业工作流套件及 `xtask pack-agensi / verify-agensi` | GitHub 独立安装体验与 Agensi 纯文本合规打包校验双双通过 |

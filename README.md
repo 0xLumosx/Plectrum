@@ -96,7 +96,27 @@ cd benchmark/scenarios/arm_hand_cup_knockover
   --junit ci-plectrum.xml
 ```
 
-### 3. Live `18 ns` C11 / C++17 Probe + MCAP Sidecar Capture
+### 3. Offline reports, trial comparison, and VLA label audit
+
+With `plectrum` on `PATH`, save a self-contained HTML report and a separate overlay MCAP. Open the HTML offline and load the overlay alongside the source recording in Foxglove.
+
+```bash
+plectrum diagnose recording.mcap --format html --out report.html \
+  --foxglove-overlay overlay.mcap
+```
+
+For Tier-2 statistical comparison, supply compatible independent trials and keep the same `trial_id` across segments of each trial. Repeated cycles and exports count toward the same cluster. Each side can also take a [JSON trial manifest](crates/plectrum-compare/README.md).
+
+```bash
+plectrum compare b1.mcap c1.mcap \
+  --baseline-trial b2.mcap --baseline-trial b3.mcap \
+  --candidate-trial c2.mcap --candidate-trial c3.mcap \
+  --min-trials 3 --fail-on regression
+```
+
+The [thin `plectrum_py` bindings](crates/plectrum-py/README.md) expose inspection, diagnosis, comparison and the demo in Python. The [`vla_action_clipping_dirty_labels` benchmark](benchmark/scenarios/vla_action_clipping_dirty_labels/README.md) covers clean labels, clips that require relabeling or trimming, and overspeed faults that exclude an episode.
+
+### 4. Live `18 ns` C11 / C++17 Probe + MCAP Sidecar Capture
 
 Start the crash-isolated recorder sidecar first (if the sidecar is absent or killed, probe calls safely degrade to fast no-ops without blocking your control loop):
 
@@ -141,7 +161,16 @@ plectrum_probe_release(&lane);
 plectrum_probe_detach(&probe);
 ```
 
-### 4. Agentic Workflow (MCP Server + Skill)
+### 5. Agentic Workflow (MCP Server + Skill)
+
+Install the skill globally with Skills CLI, or run the Codex `skill-installer` script:
+
+```bash
+npx skills add 0xLumosx/Plectrum -g -y
+install-skill-from-github.py --repo 0xLumosx/Plectrum --ref main --path skills/plectrum
+```
+
+Plectrum locates the first evidenced deviation and packages the trace and contract for handoff. Use `dex-retargeting-debug` for retargeting or calibration, `dex-ik-design-debug` for constrained IK, and `impedance-gain-tuning` for loop dynamics. [`0xLumosx/dex-robotics-skills`](https://github.com/0xLumosx/dex-robotics-skills)
 
 Register the built-in zero-dependency `stdio` MCP server (`plectrum_inspect`, `plectrum_diagnose`, `plectrum_compare`) in your AI coding client:
 
@@ -157,6 +186,17 @@ Register the built-in zero-dependency `stdio` MCP server (`plectrum_inspect`, `p
 ```
 
 Pair it with the workflow skill at [skills/plectrum/SKILL.md](skills/plectrum/SKILL.md) to let your coding agent generate stage contracts from URDF, run triage, pinpoint offending source changes, and wire CI gates automatically.
+
+### 6. Package and verify Agensi
+
+```bash
+cargo build --release -p plectrum-cli
+cargo run -p xtask -- pack-agensi
+cargo run -p xtask -- verify-agensi --zip target/agensi/plectrum-diagnostics.zip \
+  --plectrum-bin target/release/plectrum
+```
+
+Verification runs the archive with isolated standalone Python and with the local engine.
 
 ### CLI Exit Codes
 
@@ -181,7 +221,8 @@ Plectrum/
 │   ├── plectrum-kinematics/            # Pure-Rust tree URDF forward kinematics (with <mimic> & <limit>)
 │   ├── plectrum-model/                 # Multi-rate Run/Stream/Observation model, contracts & 2-axis evidence
 │   ├── plectrum-core/                  # Bounded-watermark dual-path DAG engine & CSV/JSONL/MCAP adapters
-│   ├── plectrum-compare/               # Lossless StrictReplay / Descriptive A/B comparator & JUnit CI gates
+│   ├── plectrum-compare/               # Strict replay, trial comparisons and JUnit gates
+│   ├── plectrum-py/                    # Thin Python bindings
 │   └── plectrum-cli/                   # Unified `plectrum` CLI (`record`, `inspect`, `diagnose`, `compare`, `mcp`, `demo`)
 ├── skills/plectrum/                    # First-class Agentic Workflow Skill, references & report templates
 ├── benchmark/scenarios/                # Reproducible multi-module blame & regression benchmarks
@@ -200,8 +241,8 @@ Plectrum/
 - [x] **M1**: Multi-rate data model, streaming MCAP + legacy CSV/JSONL readers, bounded-watermark dual-path DAG engine, and CLI.
 - [x] **M2**: `18 ns` C11/C++17 single-header SPSC SHM probe, native Rust probe, crash-isolated MCAP sidecar recorder, and 10-scenario fault-injection suite.
 - [x] **M3**: Pure-Rust URDF `<mimic>` FK & automatic `<limit>` import, 4-parameter stage contracts, cross-chain coordination rules, 3-tier onboarding, stateless `compare` CI gates, `plectrum mcp`, and `skills/plectrum` v1.
-- [ ] **M4**: Multi-trial hardware statistical comparison (trial-clustered bootstrap + Hodges–Lehmann shift), Foxglove derived event overlay MCAP, self-contained HTML reports, thin Python bindings (`plectrum-py`), and VLA teleop action-clipping audit workflows.
-- [ ] **M5**: Cross-platform binary release pipeline and dual-channel packaging (GitHub + Agensi workflow pack).
+- [x] **M4**: Multi-trial hardware statistical comparison (trial-clustered bootstrap + Hodges–Lehmann shift), Foxglove derived event overlay MCAP, self-contained HTML reports, thin Python bindings (`plectrum-py`), and VLA teleop action-clipping audit workflows.
+- [x] **M5**: Cross-platform binary release pipeline and dual-channel packaging (GitHub + Agensi workflow pack).
 
 ## License
 

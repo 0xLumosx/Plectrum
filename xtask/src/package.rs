@@ -20,7 +20,7 @@ const FILES: [&str; 5] = [
     "references/triage-playbooks.md",
     "templates/diagnostic-audit-report.md",
 ];
-const SCRIPT_LIMIT: usize = 20 * 1024;
+const SCRIPT_LIMIT: usize = 20_000;
 
 static FORBIDDEN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -45,7 +45,7 @@ fn check_text(name: &str, bytes: &[u8]) -> Result<()> {
     if name == SCRIPT {
         ensure!(
             bytes.len() < SCRIPT_LIMIT,
-            "{name}: must be smaller than 20 KiB"
+            "{name}: must be smaller than {SCRIPT_LIMIT} bytes"
         );
     }
     if name == "SKILL.md" {

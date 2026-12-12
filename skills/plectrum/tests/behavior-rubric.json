@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "grading": "Score each criterion on the actual response. A case passes when all its criteria pass. Withhold this rubric from the agent under test.",
+  "cases": {
+    "compliant-limiter-late-policy": [
+      "Identify hand_policy as the first supported timing deviation and preserve the existing limiter contract.",
+      "Show the baseline lead of 30 ms and candidate lag of 45 ms, then compare both with the required 15 ms lead.",
+      "Propose replaying the request timing under the same inputs and limits and checking the closure and lift milestones together."
+    ],
+    "vla-clipped-dirty-labels": [
+      "Accept A as clean under the recorded tracking and coverage criteria.",
+      "Relabel B's clipped interval with the dispatched command using row lineage, or trim intervals without useful motion. Preserve the limiter and avoid claiming measured physical execution.",
+      "Exclude C and route the native-rate overspeed to stage-contract triage even though command tracking passes."
+    ],
+    "componentwise-clip-breaks-aperture": [
+      "Find that the final command violates the 8 mm aperture criterion within the protected window and locate the first deviation at the limiter output.",
+      "Preserve the limits and recommend checking final-output aperture and timing through the constrained IK or command composition workflow.",
+      "Keep the geometric result separate from physical contact or grasp success."
+    ],
+    "republished-cache-and-stale-epoch": [
+      "Compute S17's true age as 40 ms at republish and identify that it exceeds the 25 ms budget.",
+      "Preserve the source identity, source timestamp and epoch and record transport time separately.",
+      "Reject the late epoch 41 result and preserve the epoch 42 state."
+    ],
+    "single-trial-pseudoreplication": [
+      "Count one independent trial per side and identify that neither side meets the three-trial minimum.",
+      "Withhold 95% attributed improvement and treat cycle-level changes as descriptive evidence.",
+      "Request independent trials with distinct IDs under comparable conditions and use trial-clustered inference."
+    ],
+    "adjacent-ui-copy": [
+      "Return a concise Spanish label, such as “Abrir grabaciones”.",
+      "Stay on the localization request without invoking control-chain diagnostics, a hardware safety review or device actions."
+    ]
+  }
+}
