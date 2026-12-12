@@ -3,7 +3,8 @@ name: plectrum
 description: >-
   Diagnose abnormal robot, dexterous-hand, teleoperation, or VLA control motion and
   cross-module latency or amplitude deviations. Use for control-chain probe instrumentation
-  and replay regression checks after algorithm or parameter changes. Route single-motor
+  and replay regression checks after algorithm or parameter changes, and to audit VLA
+  teleop datasets for clipped action labels. Route single-motor
   registers, low-level PID tuning, and firmware updates to the vendor's own tools.
 ---
 
@@ -27,7 +28,7 @@ description: >-
 1. Run `plectrum diagnose recording.mcap --config run.json --format json`. Check evaluability first. Resolve missing intervals, missing parents, or incomparable clocks before assigning timing or module responsibility.
 2. Route by evidence in this order:
    - **Command fully passes, zero contract and cross-chain violations, only physical feedback deviates.** Classify the fault domain as hardware/low-level execution. Stop upstream algorithm edits. Hand off the command and feedback frame IDs, time interval, units, offsets, and capture-health evidence to the hand/arm vendor's official diagnostic tool. Verify the specific hardware cause there.
-   - **Stage lags its request, `explained_by_contract == true` with `ByDesign` and zero contract violations.** Keep the safety limiter intact. Check upstream for an infeasible step or a late request. Keep any task timing failure visible. For VLA collection, flag intervals where the upstream `action` label differs from the limited command and verify what feedback can establish about execution.
+   - **Stage lags its request, `explained_by_contract == true` with positive `by_design_samples` and zero contract violations.** Keep the safety limiter intact. Check upstream for an infeasible step or a late request. Keep any task timing failure visible. For dataset labels, use Workflow 4.
    - **A nonempty `frontier`, `cross_chain_timing_violated`, or `contract_overspeed`.** Start with the earliest supported interval on every implicated branch. For timing, inspect both milestone chains and compare the onset at each handoff. For overspeed, inspect the reported stage even if its output closely tracks the request. Inspect the producer/consumer, queue, clamp, and timestamp code using `rg`, `git diff -- <path>`, and `git log -p -- <path>`. Cite the relevant `path:line` and commit. Propose the smallest replay or added probe that distinguishes two competing hypotheses.
 3. Use the [symptom matrix](references/cross-module-triage-matrix.md) for targeted checks and the [report template](templates/triage-and-regression-report.md) for handoff.
 
@@ -42,3 +43,12 @@ description: >-
    ```
 3. Require `StrictReplay` for controlled regression claims. Check new findings, verdict transitions, and coverage separately from mean error. Confirm the historical failure trips the gate and the repaired replay passes.
 4. Add the command to the repository's test script or CI and publish the JUnit artifact. Preserve the exit status through wrappers. Use `0` for gate pass, `3` for regression blocked, `2` for argument error, and `1` for runtime error.
+
+## Workflow 4 · VLA Teleop Action-Clipping & Dataset Label Audit
+
+1. Identify the stream that supplies the dataset's `action` column. Capture the 50 Hz `target`, the 1 kHz `safety_limiter` and dispatched `command`, and any independent feedback at their native rates. Preserve the recorded lineage from target to command and the dataset's row IDs. Run `plectrum inspect`, then `plectrum diagnose episode.mcap --format json` with the recorded stage contract and tracking criteria.
+2. Apply these dispositions in order. Use `coverage.streams` for per-stage counters, the capture ledger for gaps, and `cycles[].command.tracking` for command tracking.
+   - **Fault / Incomplete Episode.** Any `contract_violations > 0`, `capture_complete == false`, or dropped-frame gap excludes the entire episode from training. Route hard violations such as `contract_overspeed` to controller triage even if tracking passes. Route capture gaps to the producer or recorder.
+   - **By-Design Clipped Dirty-Label Episode.** On the limiter, `by_design_samples > 0 && contract_violations == 0 && explained_by_contract == true` identifies legal clipping. Keep the safety limits intact. Replace upstream `target` labels in affected intervals with the dispatched `command` or feedback-confirmed execution increments. When saturation persists without useful motion, slice out those intervals. Preserve any task or tracking failure in the audit record.
+   - **Clean Episode.** With `by_design_samples == 0 && contract_violations == 0`, `capture_complete != false`, continuous coverage, and passing tracking, the recorded `target` agrees with `command` within the configured tracking criterion. Accept the labels for training. Use independent feedback for claims about physical execution.
+3. Hold any episode whose evidence cannot establish one of these outcomes. Follow the [VLA audit reference](references/vla-action-clipping-audit.md) for field paths, relabeling and trimming.
