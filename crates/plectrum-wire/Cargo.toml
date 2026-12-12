@@ -1,0 +1,10 @@
+[package]
+name = "plectrum-wire"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
+serde.workspace = true
+serde_json.workspace = true

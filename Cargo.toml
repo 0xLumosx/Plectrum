@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = ["crates/plectrum-wire", "crates/plectrum-probe", "crates/plectrum-recorder"]
+
+[workspace.dependencies]
+plectrum-wire = { path = "crates/plectrum-wire" }
+plectrum-probe = { path = "crates/plectrum-probe" }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
