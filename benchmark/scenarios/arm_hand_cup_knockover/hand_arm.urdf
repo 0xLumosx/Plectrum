@@ -1,0 +1,47 @@
+<?xml version="1.0"?>
+<robot name="arm_hand_cup_knockover">
+  <link name="base_link"/>
+  <link name="arm_link"/>
+  <link name="hand_base"/>
+  <link name="finger_left"/>
+  <link name="finger_right"/>
+  <link name="finger_left_tip"/>
+  <link name="finger_right_tip"/>
+
+  <joint name="arm_lift_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="arm_link"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="0.0" upper="0.3" effort="100.0" velocity="2.0"/>
+  </joint>
+  <joint name="hand_mount" type="fixed">
+    <parent link="arm_link"/>
+    <child link="hand_base"/>
+    <origin xyz="0.2 0 0"/>
+  </joint>
+  <joint name="finger_left_joint" type="revolute">
+    <parent link="hand_base"/>
+    <child link="finger_left"/>
+    <origin xyz="0 0.04 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0.0" upper="0.6" effort="10.0" velocity="2.0"/>
+  </joint>
+  <joint name="finger_right_joint" type="revolute">
+    <parent link="hand_base"/>
+    <child link="finger_right"/>
+    <origin xyz="0 -0.04 0"/>
+    <axis xyz="-1 0 0"/>
+    <limit lower="0.0" upper="0.6" effort="10.0" velocity="2.0"/>
+    <mimic joint="finger_left_joint" multiplier="1.0" offset="0.0"/>
+  </joint>
+  <joint name="finger_left_tip_fixed" type="fixed">
+    <parent link="finger_left"/>
+    <child link="finger_left_tip"/>
+    <origin xyz="0 0 0.08"/>
+  </joint>
+  <joint name="finger_right_tip_fixed" type="fixed">
+    <parent link="finger_right"/>
+    <child link="finger_right_tip"/>
+    <origin xyz="0 0 0.08"/>
+  </joint>
+</robot>
