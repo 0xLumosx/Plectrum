@@ -465,3 +465,6 @@ impl Report {
 fn show(x: Option<f64>) -> String {
     x.map_or_else(|| "unavailable".into(), |v| v.to_string())
 }
+
+mod html;
+pub use html::Html;

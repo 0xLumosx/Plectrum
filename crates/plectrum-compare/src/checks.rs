@@ -6,10 +6,18 @@ use plectrum_model::{
 use std::collections::BTreeSet;
 
 pub(super) fn incompatible(a: &RunFacts, b: &RunFacts) -> Vec<String> {
+    differences(a, b, true)
+}
+
+pub(super) fn experimental(a: &RunFacts, b: &RunFacts) -> Vec<String> {
+    differences(a, b, false)
+}
+
+fn differences(a: &RunFacts, b: &RunFacts, strict: bool) -> Vec<String> {
     let (left, right) = (&a.report, &b.report);
     let mut reasons = Vec::new();
     for (differs, name) in [
-        (left.trial_id != right.trial_id, "trial_id"),
+        (strict && left.trial_id != right.trial_id, "trial_id"),
         (a.task != b.task, "task"),
         (left.criteria != right.criteria, "criteria"),
         (left.contact_mode != right.contact_mode, "contact_mode"),
@@ -20,11 +28,11 @@ pub(super) fn incompatible(a: &RunFacts, b: &RunFacts) -> Vec<String> {
         (left.tip_links != right.tip_links, "tip_links"),
         (left.urdf_sha256 != right.urdf_sha256, "urdf_xml"),
         (
-            a.geometry.is_some() && b.geometry.is_some() && a.geometry != b.geometry,
+            (!strict || (a.geometry.is_some() && b.geometry.is_some())) && a.geometry != b.geometry,
             "hand or pair",
         ),
         (
-            a.root_input_sha256 != b.root_input_sha256,
+            strict && a.root_input_sha256 != b.root_input_sha256,
             "root_input_sha256",
         ),
     ] {
@@ -35,12 +43,18 @@ pub(super) fn incompatible(a: &RunFacts, b: &RunFacts) -> Vec<String> {
 
     for (side, facts) in [("baseline", a), ("candidate", b)] {
         let r = &facts.report;
+        if !strict && r.trial_id.trim().is_empty() {
+            reasons.push(format!("{side}: missing trial_id"));
+        }
         for key in [
             "source_id",
             "initial_state_id",
             "model_id",
             "fixed_config_id",
         ] {
+            if !strict && matches!(key, "source_id" | "initial_state_id") {
+                continue;
+            }
             if r.provenance[key]
                 .as_str()
                 .is_none_or(|s| s.trim().is_empty())
@@ -68,6 +82,14 @@ pub(super) fn incompatible(a: &RunFacts, b: &RunFacts) -> Vec<String> {
         .flat_map(|m| m.keys())
         .collect::<BTreeSet<_>>();
     for key in keys {
+        if !strict
+            && matches!(
+                key.as_str(),
+                "trial_id" | "source_id" | "initial_state_id" | "root_input_sha256" | "cycle_count"
+            )
+        {
+            continue;
+        }
         if !matches!(key.as_str(), "run_id" | "variant")
             && left.provenance.get(key) != right.provenance.get(key)
         {
@@ -81,17 +103,18 @@ pub(super) fn incompatible(a: &RunFacts, b: &RunFacts) -> Vec<String> {
     if y.len() != right.cycles.len() {
         reasons.push("candidate: duplicate cycle_id".into());
     }
-    for id in x.keys() {
-        if !y.contains_key(*id) {
-            reasons.push(format!("candidate: missing cycle_id {id}"));
-        } else if a.cycle_input_sha256.get(*id) != b.cycle_input_sha256.get(*id) {
-            reasons.push(format!("cycle {id}: root_input_sha256 differs"));
+    if strict {
+        for id in x.keys() {
+            if !y.contains_key(*id) {
+                reasons.push(format!("candidate: missing cycle_id {id}"));
+            } else if a.cycle_input_sha256.get(*id) != b.cycle_input_sha256.get(*id) {
+                reasons.push(format!("cycle {id}: root_input_sha256 differs"));
+            }
+        }
+        for id in y.keys().filter(|k| !x.contains_key(*k)) {
+            reasons.push(format!("baseline: missing cycle_id {id}"));
         }
     }
-    for id in y.keys().filter(|k| !x.contains_key(*k)) {
-        reasons.push(format!("baseline: missing cycle_id {id}"));
-    }
-
     let upstream = |s: &Stream, r: &Report| {
         r.streams
             .iter()

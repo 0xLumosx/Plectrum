@@ -1,8 +1,9 @@
 mod mcp;
+mod overlay;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use plectrum_compare::{Comparison, FailOn, analyze, compare};
+use plectrum_compare::{Comparison, FailOn, TrialInput, analyze, compare_trials};
 use plectrum_core::{Engine, Limits, demo::demo};
 use plectrum_model::report::Report;
 use serde::Deserialize;
@@ -31,7 +32,13 @@ struct Args {
 #[derive(Subcommand)]
 enum Action {
     Inspect(TraceArgs),
-    Diagnose(TraceArgs),
+    Diagnose {
+        #[command(flatten)]
+        input: TraceArgs,
+        /// Write a new companion MCAP with Foxglove events and logs.
+        #[arg(long)]
+        foxglove_overlay: Option<PathBuf>,
+    },
     /// Compare baseline and candidate using candidate minus baseline deltas.
     Compare {
         #[command(flatten)]
@@ -55,8 +62,12 @@ struct TraceArgs {
 }
 
 impl TraceArgs {
-    fn run(&self, inspect: bool, format: Output) -> Result<String> {
-        format.report(analyze(&self.trace, self.config.as_deref(), inspect)?)
+    fn run(&self, inspect: bool, format: Output, overlay: Option<&Path>) -> Result<String> {
+        let report = analyze(&self.trace, self.config.as_deref(), inspect)?;
+        if let Some(path) = overlay {
+            overlay::write(path, &report)?;
+        }
+        format.report(report)
     }
 }
 
@@ -69,9 +80,25 @@ struct CompareArgs {
     baseline_config: Option<PathBuf>,
     #[arg(long)]
     candidate_config: Option<PathBuf>,
+    /// Append a baseline trace using the baseline config (repeatable).
+    #[arg(long)]
+    #[serde(default)]
+    baseline_trial: Vec<PathBuf>,
+    /// Append a candidate trace using the candidate config (repeatable).
+    #[arg(long)]
+    #[serde(default)]
+    candidate_trial: Vec<PathBuf>,
+    /// Minimum independent trial IDs per side, at least two.
+    #[arg(long, default_value_t = default_min_trials())]
+    #[serde(default = "default_min_trials")]
+    min_trials: usize,
     /// Fail CI on regression, coverage_drop, new_hard_violation or inconclusive.
     #[arg(long, value_parser = parse_policy)]
     fail_on: Option<FailOn>,
+}
+
+fn default_min_trials() -> usize {
+    plectrum_compare::DEFAULT_MIN_TRIALS
 }
 
 fn parse_policy(s: &str) -> serde_json::Result<FailOn> {
@@ -80,11 +107,23 @@ fn parse_policy(s: &str) -> serde_json::Result<FailOn> {
 
 impl CompareArgs {
     fn run(&self) -> Result<Comparison> {
-        compare(
-            &self.baseline,
-            &self.candidate,
-            self.baseline_config.as_deref(),
-            self.candidate_config.as_deref(),
+        let inputs = |first: &PathBuf, extra: &[PathBuf], config: &Option<PathBuf>| {
+            std::iter::once(first)
+                .chain(extra)
+                .map(|trace| TrialInput {
+                    trace: trace.clone(),
+                    config: config.clone(),
+                })
+                .collect::<Vec<_>>()
+        };
+        compare_trials(
+            &inputs(&self.baseline, &self.baseline_trial, &self.baseline_config),
+            &inputs(
+                &self.candidate,
+                &self.candidate_trial,
+                &self.candidate_config,
+            ),
+            self.min_trials,
             self.fail_on,
         )
     }
@@ -95,6 +134,7 @@ impl CompareArgs {
 enum Output {
     Json,
     Md,
+    Html,
 }
 
 impl Output {
@@ -102,6 +142,7 @@ impl Output {
         Ok(match self {
             Self::Json => report.json()?,
             Self::Md => report.markdown(),
+            Self::Html => report.html(),
         })
     }
 
@@ -109,6 +150,7 @@ impl Output {
         Ok(match self {
             Self::Json => report.json()?,
             Self::Md => report.markdown(),
+            Self::Html => report.html(),
         })
     }
 }
@@ -138,8 +180,17 @@ fn write_output(path: Option<&Path>, flag: &str, content: &str) -> Result<()> {
 fn run(args: Args) -> Result<u8> {
     let mut failed = false;
     let content = match args.action {
-        Action::Inspect(input) => input.run(true, args.format)?,
-        Action::Diagnose(input) => input.run(false, args.format)?,
+        Action::Inspect(input) => input.run(true, args.format, None)?,
+        Action::Diagnose {
+            input,
+            foxglove_overlay,
+        } => {
+            anyhow::ensure!(
+                foxglove_overlay.is_none() || foxglove_overlay != args.out,
+                "--out and --foxglove-overlay must differ"
+            );
+            input.run(false, args.format, foxglove_overlay.as_deref())?
+        }
         Action::Demo => args.format.report(run_demo()?)?,
         Action::Compare { input, junit } => {
             let report = input.run()?;
