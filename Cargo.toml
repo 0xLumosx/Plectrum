@@ -3,6 +3,7 @@ members = [
     "crates/plectrum-wire",
     "crates/plectrum-probe",
     "crates/plectrum-recorder",
+    "crates/plectrum-kinematics",
     "crates/plectrum-model",
     "crates/plectrum-core",
     "crates/plectrum-cli",

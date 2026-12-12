@@ -26,11 +26,33 @@ pub type Key = (i128, u32, u64);
 pub struct Frame {
     pub obs: Observation,
     pub matched: bool,
+    pub fk_mm: Option<f64>,
+    pub diagnosed: bool,
+    pub stamp_ambiguous: bool,
     pub scanned: bool,
 }
 impl Frame {
+    pub fn aperture(&self) -> Option<f64> {
+        self.fk_mm.or_else(|| self.obs.payload.aperture())
+    }
+    pub fn evidence(
+        &self,
+        association_basis: plectrum_model::report::AssociationBasis,
+    ) -> Evidence {
+        let derived = self.fk_mm.is_some() || matches!(self.obs.payload, Payload::TipsXyzMm(_));
+        Evidence {
+            value_origin: if derived {
+                ValueOrigin::Derived
+            } else {
+                ValueOrigin::Observed
+            },
+            association_basis,
+        }
+    }
+
     fn bytes(&self) -> usize {
-        self.obs.buffered_bytes() + size_of::<Key>() + size_of::<ParentRef>() + 2
+        self.obs.buffered_bytes() + size_of::<Key>() + size_of::<ParentRef>() + size_of::<Self>()
+            - size_of::<Observation>()
     }
 }
 
@@ -64,6 +86,7 @@ impl Lane {
         t: i128,
         wm: Option<i128>,
         limits: Limits,
+        fk_mm: Option<f64>,
     ) -> Result<()> {
         let v = obs.payload.values();
         let stats = &mut self.stats;
@@ -108,6 +131,9 @@ impl Lane {
         let frame = Frame {
             obs,
             matched: false,
+            fk_mm,
+            diagnosed: false,
+            stamp_ambiguous: false,
             scanned: false,
         };
         self.bytes += frame.bytes();
@@ -168,6 +194,7 @@ impl Lane {
     }
     pub fn finish(mut self, targets: usize, period: Option<f64>) -> StreamStats {
         let mut s = self.stats;
+        s.explained_by_contract = s.by_design_samples > 0 && s.contract_violations == 0;
         s.missing = targets.saturating_sub(s.matched);
         s.match_rate = (targets > 0).then(|| s.matched as f64 / targets as f64);
         s.peak_to_peak = s.min.iter().zip(&s.max).map(|(a, b)| b - a).collect();

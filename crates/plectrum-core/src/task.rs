@@ -102,6 +102,8 @@ impl Arrival {
 #[derive(Default)]
 pub struct Evaluation {
     metrics: Metrics,
+    pub(super) contact: crate::contact::Contact,
+    noncontact_tracking_failure: bool,
     approach_sum: f64,
     approach_missing: bool,
     hold_missing: bool,
@@ -218,6 +220,9 @@ impl Evaluation {
             *peak = peak.max((value - reference).abs());
         }
         let (x, r) = (p.values[0], target.values[0]);
+        if matches!(phase, Some(Approach | Release)) && (x - r).abs() > c.tracking_max_mm {
+            self.noncontact_tracking_failure = true;
+        }
         let (crossing, t_hit, o_hit) = match phase {
             Some(Approach) => {
                 let err = (x - r).abs();
@@ -293,6 +298,24 @@ impl Evaluation {
                         .is_some_and(|v| v > c.hold_range_max_mm.unwrap()),
                 self.hold_count < 2 || self.hold_missing,
             );
+            if valid
+                && !self.degraded
+                && !self.hold_missing
+                && !m.closed_observed
+                && self.hold_count >= 2
+                && self.contact.consistent()
+            {
+                m.closure_state = Some("blocked_contact_consistent");
+                m.sustained_violations = 0;
+                m.closure = Pass;
+                m.hold = verdict(
+                    m.hold_peak_to_peak_mm.unwrap() > c.hold_range_max_mm.unwrap(),
+                    false,
+                );
+                // Retain the measured tracking error, but do not require free-space
+                // closure through an object. Approach and release remain required.
+                checks[0] = verdict(self.noncontact_tracking_failure, m.missing > 0);
+            }
             checks.extend([m.approach, m.closure, m.release, m.hold]);
             let u = run.uncertainty(run.stream("target").unwrap(), &run.streams[index]);
             if self.bad_clock || self.degraded {

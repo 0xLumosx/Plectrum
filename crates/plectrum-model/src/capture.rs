@@ -78,6 +78,9 @@ fn stream_channel(ch: &Channel) -> Result<Stream> {
         clock_domain: field("clock_domain")?,
         clock_domain_id: field("clock_domain_id")?.parse()?,
         upstream: vec![],
+        stamp_lineage: false,
+        contract: None,
+        joint_names: vec![],
         window: Default::default(),
     };
     ensure!(

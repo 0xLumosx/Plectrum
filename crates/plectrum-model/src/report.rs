@@ -91,6 +91,11 @@ pub struct StreamStats {
     pub unmatched: usize,
     pub match_rate: Option<f64>,
     pub ambiguous: usize,
+    pub stamp_matched: usize,
+    pub tracking_samples: usize,
+    pub by_design_samples: usize,
+    pub contract_violations: usize,
+    pub explained_by_contract: bool,
     pub interval_median_ns: Option<f64>,
     pub interval_max_ns: Option<u64>,
     pub max_jitter_ns: Option<f64>,
@@ -140,6 +145,7 @@ pub struct Metrics {
     pub hold_peak_to_peak_mm: Option<f64>,
     pub hold_drift_mm: Option<f64>,
     pub closed_observed: bool,
+    pub closure_state: Option<&'static str>,
     pub unexpected_openings: usize,
     pub sustained_violations: usize,
     pub release_final_mm: Option<f64>,
@@ -157,8 +163,23 @@ impl Metrics {
     }
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct CrossChainTiming {
+    pub name: String,
+    pub status: Verdict,
+    pub t_first_ns: Option<i128>,
+    pub t_second_ns: Option<i128>,
+    pub min_margin_ns: i64,
+    pub measured_margin_ms: Option<f64>,
+    pub deficit_ms: Option<f64>,
+    pub uncertainty_ns: Option<u64>,
+}
+
 #[derive(Debug, Serialize, PartialEq)]
 pub struct Cycle {
+    pub cross_chain: Vec<CrossChainTiming>,
+    pub closure_state: Option<&'static str>,
+    pub grasp_success: Option<bool>,
     pub cycle_id: String,
     pub first_target_ns: Option<i64>,
     pub status: Verdict,
@@ -206,6 +227,9 @@ pub struct Hypothesis {
 
 #[derive(Debug, Serialize)]
 pub struct Finding {
+    pub explained_by_contract: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cross_chain: Option<CrossChainTiming>,
     pub code: &'static str,
     pub cycle_id: String,
     pub sample_id: u64,
@@ -237,6 +261,10 @@ pub struct Report {
     pub trial_id: String,
     pub provenance: Value,
     pub criteria: Option<Criteria>,
+    pub contact_mode: crate::ContactMode,
+    pub cross_chain_rules: Vec<crate::CrossChainRule>,
+    pub tip_links: Option<[String; 2]>,
+    pub urdf_sha256: Option<String>,
     pub streams: Vec<Stream>,
     pub clocks: Vec<ClockDomain>,
     pub input_sha256: BTreeMap<String, String>,
@@ -292,6 +320,45 @@ impl Report {
                     v.persisted_count,
                     v.probe_dropped_count,
                     v.seq_gaps
+                )
+                .unwrap();
+            }
+        }
+        for (name, stats) in &self.coverage.streams {
+            if stats.stamp_matched > 0 {
+                writeln!(
+                    out,
+                    "- {name} · {} exact source stamp matches (inferred)",
+                    stats.stamp_matched
+                )
+                .unwrap();
+            }
+            if stats.tracking_samples + stats.by_design_samples + stats.contract_violations > 0 {
+                writeln!(
+                    out,
+                    "- {name} · tracking {} · by design {} · contract violations {} · explained_by_contract = {}",
+                    stats.tracking_samples,
+                    stats.by_design_samples,
+                    stats.contract_violations,
+                    stats.explained_by_contract
+                ).unwrap();
+            }
+        }
+        for c in &self.cycles {
+            if let Some(state) = c.closure_state {
+                writeln!(out, "- {} · {state} · grasp outcome unknown", c.cycle_id).unwrap();
+            }
+            for rule in &c.cross_chain {
+                writeln!(
+                    out,
+                    "- {} · {} · {:?} · margin {} ms · deficit {} ms · clock uncertainty {} ns",
+                    c.cycle_id,
+                    rule.name,
+                    rule.status,
+                    show(rule.measured_margin_ms),
+                    show(rule.deficit_ms),
+                    rule.uncertainty_ns
+                        .map_or_else(|| "unknown".into(), |v| v.to_string())
                 )
                 .unwrap();
             }

@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 pub(crate) struct Lineage {
     pub current: HashMap<ParentRef, Evidence>,
     pub future: HashSet<ParentRef>,
+    pub stamps: HashMap<(u32, i64), Option<ParentRef>>,
 }
 
 pub(crate) struct Window {
@@ -48,27 +49,55 @@ impl Window {
         let mut ambiguous = false;
         for (&key, frame) in &mut lane.frames {
             let o = &frame.obs;
-            if o.parents.is_empty() {
-                if self.infer && !frame.matched && (left..right).contains(&key.0) {
-                    ambiguous |= inferred.replace(key).is_some();
+            let (parent, basis) = if !o.parents.is_empty() {
+                if o.parents.iter().any(|p| links.future.contains(p)) {
+                    links.future.insert(o.id);
                 }
-                continue;
-            }
-            if o.parents.iter().any(|p| links.future.contains(p)) {
-                links.future.insert(o.id);
-            }
-            let parent = o
-                .parents
-                .iter()
-                .filter_map(|p| links.current.get(p).copied())
-                .reduce(Evidence::weakest);
-            if let Some(parent) = parent {
+                let parent = o
+                    .parents
+                    .iter()
+                    .filter_map(|p| links.current.get(p).copied())
+                    .reduce(Evidence::weakest);
                 let basis = if o.flags & wire::FLAG_PARENT_OVERFLOW == 0 {
                     AssociationBasis::Explicit
                 } else {
                     AssociationBasis::Unavailable
                 };
-                let evidence = Point::evidence(o, basis).weakest(parent);
+                (parent, basis)
+            } else if s.stamp_lineage && !s.upstream.is_empty() {
+                if frame.stamp_ambiguous || frame.matched {
+                    continue;
+                }
+                let mut parent = Some(Evidence::OBSERVED);
+                for &id in &s.upstream {
+                    match links.stamps.get(&(id, o.t_source_ns)) {
+                        Some(Some(p)) => {
+                            if links.future.contains(p) {
+                                links.future.insert(o.id);
+                            }
+                            parent = parent.zip(links.current.get(p)).map(|(e, v)| e.weakest(*v));
+                        }
+                        Some(None) => {
+                            lane.stats.ambiguous += 1;
+                            frame.stamp_ambiguous = true;
+                            parent = None;
+                            break;
+                        }
+                        None => parent = None,
+                    }
+                }
+                if parent.is_some() {
+                    lane.stats.stamp_matched += 1;
+                }
+                (parent, AssociationBasis::Inferred)
+            } else {
+                if self.infer && !frame.matched && (left..right).contains(&key.0) {
+                    ambiguous |= inferred.replace(key).is_some();
+                }
+                continue;
+            };
+            if let Some(parent) = parent {
+                let evidence = frame.evidence(basis).weakest(parent);
                 frame.matched = true;
                 links.current.insert(o.id, evidence);
                 let distance = if self.comparable {
@@ -76,13 +105,13 @@ impl Window {
                 } else {
                     0
                 };
-                let rank = (distance, key);
+                let rank = (o.parents.is_empty(), distance, key);
                 if best.is_none_or(|b| rank < b) {
                     best = Some(rank);
                 }
             }
         }
-        let key = if let Some((_, k)) = best {
+        let key = if let Some((_, _, k)) = best {
             k
         } else {
             if ambiguous {
@@ -92,15 +121,14 @@ impl Window {
             let k = inferred?;
             let frame = lane.frames.get_mut(&k).unwrap();
             frame.matched = true;
-            links.current.insert(
-                frame.obs.id,
-                Point::evidence(&frame.obs, AssociationBasis::Inferred),
-            );
+            links
+                .current
+                .insert(frame.obs.id, frame.evidence(AssociationBasis::Inferred));
             k
         };
-        let o = &lane.frames[&key].obs;
-        let mut p = Point::new(o, key.0, AssociationBasis::SingleStream);
-        p.evidence = links.current[&o.id];
+        let frame = &lane.frames[&key];
+        let mut p = Point::new(frame, key.0, AssociationBasis::SingleStream);
+        p.evidence = links.current[&p.id];
         if p.evidence.association_basis == AssociationBasis::Unavailable {
             lane.degraded = true;
         }

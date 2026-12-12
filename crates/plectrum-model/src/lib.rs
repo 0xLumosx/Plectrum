@@ -1,5 +1,7 @@
 //! Plectrum's offline data model and file formats.
 pub mod capture;
+mod diagnostics;
+pub use diagnostics::{ContactMode, CrossChainRule, StageContract, ThresholdDir};
 pub mod legacy;
 pub mod report;
 pub mod wire;
@@ -130,7 +132,7 @@ impl Default for Window {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Stream {
     pub stream_id: u32,
     pub name: String,
@@ -145,6 +147,12 @@ pub struct Stream {
     pub upstream: Vec<u32>,
     #[serde(default)]
     pub window: Window,
+    #[serde(default)]
+    pub stamp_lineage: bool,
+    #[serde(default)]
+    pub contract: Option<StageContract>,
+    #[serde(default)]
+    pub joint_names: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -191,6 +199,16 @@ pub struct Run {
     pub cycle_ids: BTreeMap<u32, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    #[serde(default)]
+    pub urdf_xml: Option<String>,
+    #[serde(default)]
+    pub tip_links: Option<[String; 2]>,
+    #[serde(default)]
+    pub use_urdf_limits: bool,
+    #[serde(default)]
+    pub cross_chain_rules: Vec<CrossChainRule>,
+    #[serde(default)]
+    pub contact_mode: ContactMode,
 }
 
 impl Run {
@@ -214,6 +232,10 @@ impl Run {
 
     /// Validate the external configuration and establish deterministic topological order.
     pub fn validate(&mut self) -> Result<()> {
+        self.validate_with_urdf().map(|_| ())
+    }
+
+    pub fn validate_with_urdf(&mut self) -> Result<Option<plectrum_kinematics::Urdf>> {
         ensure!(
             !self.run_id.is_empty() && !self.trial_id.is_empty(),
             "run_id/trial_id required"
@@ -288,12 +310,13 @@ impl Run {
             );
             if self.task == Task::Pinch {
                 ensure!(
-                    s.unit == "mm"
-                        && matches!(
-                            s.payload_kind,
-                            PayloadKind::ScalarF64 | PayloadKind::TipsXyzMm
-                        ),
-                    "{}: pinch requires mm aperture or tips",
+                    (s.payload_kind == PayloadKind::JointStateF64 && self.urdf_xml.is_some())
+                        || s.unit == "mm"
+                            && matches!(
+                                s.payload_kind,
+                                PayloadKind::ScalarF64 | PayloadKind::TipsXyzMm
+                            ),
+                    "{}: pinch requires mm aperture, tips or joint_state_f64 with urdf_xml",
                     s.name
                 );
             }
@@ -302,13 +325,6 @@ impl Run {
             ensure!(
                 self.stream(name).is_some_and(|s| s.role == Role::Stage),
                 "missing stage {name}"
-            );
-        }
-        if self.task == Task::Tracking {
-            let unit = &self.stream("target").unwrap().unit;
-            ensure!(
-                !unit.is_empty() && self.streams.iter().all(|s| s.unit == *unit),
-                "tracking requires compatible stream units"
             );
         }
         let mut stages = BTreeSet::new();
@@ -330,7 +346,7 @@ impl Run {
         // Physical outputs can cite a command even if their numeric IDs come first.
         ordered.sort_by_key(|s| s.role == Role::Feedback);
         self.streams = ordered;
-        Ok(())
+        self.configure_diagnostics()
     }
 }
 

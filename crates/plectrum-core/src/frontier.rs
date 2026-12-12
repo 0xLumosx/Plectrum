@@ -81,6 +81,7 @@ impl Sample<'_> {
             let previous = last.iter().copied().find(|&i| {
                 let prev = &findings[i];
                 prev.code == f.code
+                    && prev.explained_by_contract == f.explained_by_contract
                     && prev.channel == f.channel
                     && prev.phase == f.phase
                     && prev.events == f.events
@@ -219,6 +220,8 @@ impl Sample<'_> {
         let (code, limit) = rule.name(self.phase);
         out.push(Finding {
             code,
+            explained_by_contract: p.by_design,
+            cross_chain: None,
             cycle_id: self.cycle_id.into(),
             sample_id: target.id.seq,
             last_sample_id: target.id.seq,

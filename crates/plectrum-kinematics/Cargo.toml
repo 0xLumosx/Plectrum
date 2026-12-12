@@ -1,0 +1,8 @@
+[package]
+name = "plectrum-kinematics"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+roxmltree = "0.21"

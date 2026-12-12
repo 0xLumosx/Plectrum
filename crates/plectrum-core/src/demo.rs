@@ -11,6 +11,9 @@ pub fn demo() -> (Run, Vec<Observation>) {
         clock_domain_id: 0,
         clock_domain: "monotonic".into(),
         upstream: if id == 1 { vec![] } else { vec![1] },
+        stamp_lineage: false,
+        contract: None,
+        joint_names: vec![],
         window: Window {
             lag_ns,
             ..Default::default()
@@ -41,6 +44,11 @@ pub fn demo() -> (Run, Vec<Observation>) {
         },
         provenance: serde_json::json!({"source_id":"synthetic"}),
         sample_period_ms: None,
+        urdf_xml: None,
+        tip_links: None,
+        use_urdf_limits: false,
+        cross_chain_rules: vec![],
+        contact_mode: ContactMode::Free,
         cycle_ids: Default::default(),
         warnings: vec![],
     };

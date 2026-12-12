@@ -35,6 +35,10 @@ struct Config {
     criteria: Criteria,
     #[serde(default)]
     provenance: Value,
+    #[serde(default)]
+    contact_mode: ContactMode,
+    #[serde(default)]
+    cross_chain_rules: Vec<CrossChainRule>,
 }
 
 fn json<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
@@ -114,6 +118,9 @@ impl Config {
                 } else {
                     vec![id - 1]
                 },
+                stamp_lineage: false,
+                contract: None,
+                joint_names: vec![],
                 window: Window::default(),
             });
         }
@@ -126,6 +133,11 @@ impl Config {
             criteria: self.criteria,
             provenance: self.provenance,
             sample_period_ms: self.sample_period_ms,
+            urdf_xml: None,
+            tip_links: None,
+            use_urdf_limits: false,
+            cross_chain_rules: self.cross_chain_rules,
+            contact_mode: self.contact_mode,
             cycle_ids: BTreeMap::new(),
             warnings,
         })
