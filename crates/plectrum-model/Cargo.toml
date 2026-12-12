@@ -1,0 +1,13 @@
+[package]
+name = "plectrum-model"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+serde_path_to_error = "0.1"
+csv = "1"
+mcap = "0.26"
+sha2 = "0.10"

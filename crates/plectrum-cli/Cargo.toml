@@ -1,0 +1,15 @@
+[package]
+name = "plectrum-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+plectrum-model.workspace = true
+plectrum-core.workspace = true
+clap = { version = "4", features = ["derive"] }
+
+[[bin]]
+name = "plectrum"
+path = "src/main.rs"

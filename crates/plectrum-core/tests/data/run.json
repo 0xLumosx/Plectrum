@@ -1,0 +1,26 @@
+{
+  "schema": "plectrum.trace.v1",
+  "run_id": "baseline-01",
+  "trial_id": "synthetic-01",
+  "task": "pinch",
+  "hand": "right",
+  "pair": ["thumb_tip", "index_tip"],
+  "frame": "hand_base",
+  "geometry": "aperture_mm",
+  "stages": ["target", "proposal", "limited", "command"],
+  "clock": "shared_monotonic",
+  "sample_period_ms": 20,
+  "criteria": {
+    "closed_max_mm": 2.0,
+    "released_min_mm": 20.0,
+    "tracking_max_mm": 2.0,
+    "hold_range_max_mm": 1.0
+  },
+  "provenance": {
+    "source_id": "synth-motion-01",
+    "initial_state_id": "open-01",
+    "model_id": "synthetic-hand-v1",
+    "fixed_config_id": "condition-01",
+    "variant": "baseline"
+  }
+}
