@@ -1,19 +1,28 @@
 # Plectrum v1.0 架构与协议设计基线
 
-**面向机器人多速率数据链路的可追溯任务诊断与回归评估引擎**  
-设计基线 `2026-12-12` · 状态 **已通过（Approved Baseline · Gemini / Claude / Codex 联合会签）**  
-核心技术栈：**Rust 唯一诊断核心 + 稳定 C ABI + C11/C++17 Header-only 无锁实时探针 + MCAP 标准容器**
+**机器人跨模块控制链路的分布式调用链追踪（`OpenTelemetry`）与动作回归门禁（`pytest`）**  
+设计基线 `2026-12-12 (Rev 2 · 引擎+Skill 双核战略聚焦版)` · 状态 **已通过（Approved Baseline · Gemini / Claude / Codex 联合会签）**  
+核心技术栈：**Rust 唯一确定性核心 + C11/C++17 Header-only `18ns` 无锁实时探针 + MCAP 标准容器 + 一等公民 Agentic Workflow Skill**
 
-> 给定机器人控制与遥操作链路在多个异步、多速率阶段上的原始记录，在不侵入实时控制闭环的前提下无损采集证据，指出最早可证的任务偏差节点集合与阶段契约状态，严格划清观测事实与待验假设的边界，并在受控回放或真机多试验统计门禁下评估修改前后的表现变化。
+> - **用户第一次用 Plectrum**，是因为动作没做好、硬件厂商上位机显示电机完美跟随指令无报错，需要快速分诊**客户自建上游链路（遥操作/VLA → 重定向 → 臂手 IK → 平滑/安全限幅 → 厂商 SDK）到底哪一段先出了偏差，且该偏差是模块故障还是按设计限幅**。
+> - **用户一直用 Plectrum**，是因为由 **Skill + 引擎** 将这次故障一键固化为可重复回放的回归测试门禁，以后每次修改代码或调参都自动重跑验证，不再为同一个跨组扯皮问题付第二次上机排障成本。
 
 ---
 
 ## 1. 产品定位、护城河与洁净室宪章
 
-### 1.1 为什么重构 v0.1
-原 `v0.1` 基线确立了极具商业价值的**认识论与证据纪律**（观测事实与根因推测解耦、缺口区间退化、`pass / fail / inconclusive` 三态判定、反加权总分的受控 A/B 比较），但其工程载体受限于“单文件 `<20 KB` 纯 Python 标准库 + 强制上游按 `sample_id` 1:1 预对齐的离线 CSV + 单手单指对标量间距 `aperture_mm`”。
-
-在真实机器人系统中，遥操作输入（50–120 Hz）、重定向/逆运动学（100–250 Hz）、限速与安全滤波（500–1000 Hz）以及电机/总线反馈（500–1000 Hz）天然构成**多速率、异步、有向无环图（DAG）通信链路**。Plectrum v1.0 升级为**通用、高性能、长期可商业化的原生机器人诊断底座**，以“灵巧手遥操作捏合（Dexterous Pinch）”与“通用多通道轨迹跟踪（Trajectory Tracking）”作为首批内置领域任务包。
+### 1.1 明确生态边界：绝不重复造 Python 画图脚本，绝不碰厂商硬件底层上位机
+- **主动让出的边界**：
+  1. **单次探索看图让给 Python 脚本与 Foxglove**：一次性查丢帧/画单通道曲线不是独立产品壁垒（`plectrum inspect` 仅作内部采集完整性与数据预检，不作为单独商业卖点）；
+  2. **硬件寄存器级调试让给灵巧手/机械臂厂商上位机**：单电机寄存器、CAN/EtherCAT 错误码、过温过流、底层 PID 电流环整定与零点标定永远是厂商主场，Plectrum 绝不介入 `厂商 SDK → 固件 → 电机` 内部调参。
+- **Plectrum 独占的交叉地带（“厂商上位机 100% 失明” × “事后临时 Python 脚本无能为力”）**：
+  1. **破解“所有单模块自证没病、整机配合却失败”的跨组甩锅局**：例如策略输出晚 `70 ms` + 限速器按 `2 rad/s` 合法限速需 `200 ms`，导致灵巧手 `300 ms` 才合拢、晚于机械臂 `250 ms` 提起时刻——厂商上位机看不见 SDK 之前的 5 道工序与臂手跨链路时序约束；
+  2. **保住稍纵即逝的多速率因果现场**：通过 `18 ns` 无锁探针记录跨 `50 Hz → 200 Hz → 1 kHz` 的父子血缘与 `1 ms` 帧间瞬态（及 `Produced / Consumed / Persisted` 采集完整性账本），杜绝事后 pandas 重采样抹平毛刺或错配父子帧误导改错模块；
+  3. **“确定性引擎 + Agentic Skill”双核协同**：底层 Rust/C++ 引擎守住数学与证据真值（技术护城河），上层 **Skill** 作为第一用户主入口，指挥 AI Coding Agent 自动扫描用户仓库生成契约配置/插桩代码、顺着引擎铁证反查具体源码与 `git diff`、并将故障焊死为 `plectrum compare --fail-on` CI 回归用例（消灭 90% 接入阻力）。
+- **三档零门槛渐进接入阶梯（破解冷启动阻力）**：
+  - **第 0 档（零改代码，10 分钟出首份分诊）**：直接读取既有未埋点 `rosbag2 / MCAP` 或表格，走有界时间窗 `inferred` 关联并指出缺失证据；
+  - **第 1 档（零改消息结构）**：自动识别消息间原样透传的源时间戳（如 ROS 2 `header.stamp` / `t_source_ns` 精确传播）还原跨阶段血缘；
+  - **第 2 档（1 kHz 实时控制环满血版）**：接入单头文件 `plectrum_probe.h` + `16 B` `plectrum_ctx_t` 显式血缘与无锁 SHM 采集。
 
 ### 1.2 行业生态对标与差异化护城河
 
@@ -52,50 +61,57 @@
                                         ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │ Rust 唯一确定性核心 (plectrum-core · IEEE-754 f64 · 无隐式 FMA)               │
-│   L1 数据与体检 (inspect) ──→ L2 时钟域与血缘/时间窗对齐 (align + Watermark)   │
-│   L3 信号与轻量 URDF FK   ──→ L4 双路径求值 + 4参数阶段契约 + 任务状态机       │
-│   L5 DAG 偏差前沿定位     ──→ L6 无状态三级 A/B 回归比较与分簇统计 (compare)   │
-└─────────┬──────────────┬──────────────┬─────────────────┬───────────────────┘
-          ▼              ▼              ▼                 ▼
-     `plectrum` CLI   本地 stdio    稳定 C ABI &       派生伴随 MCAP (Foxglove)
-     (--fail-on CI)   MCP Server   PyO3 Python 轮子   + Agensi 双模式诊断 Skill
+│   L1 数据与预检 (inspect) ──→ L2 三档接入对齐 (显式血缘 / Stamp传播 / 时间窗)  │
+│   L3 信号与轻量 URDF FK   ──→ L4 双路径求值 + 硬约束优先阶段契约 + 跨链路时序 │
+│   L5 DAG 偏差前沿定位     ──→ L6 无状态三级 A/B 回归比较与 CI 门禁 (compare)  │
+└─────────┬────────────────────┬──────────────────────┬───────────────────────┘
+          ▼                    ▼                      ▼
+   一等公民 Plectrum Skill   `plectrum` CLI         Foxglove 派生标记 MCAP
+   + 本地 stdio MCP Server   (--fail-on / JUnit)    + HTML 报告 / PyO3 SDK
+   (自动接入/追源码/固回归)                         + Agensi 专业诊断 Skill 包
 ```
 
-**单一真值铁律**：所有协议校验、时间/血缘关联、正向运动学、阶段契约、任务状态机、偏差定位与回归统计**仅用 Rust 实现唯一一份**。C/C++ 仅存在于“只写 POD 帧的零逻辑单头文件探针”或消费 C ABI；Python（`PyO3 + maturin abi3`）与 Agent Skill 均为零判据逻辑的薄封装层。
+**双核分工铁律**：所有协议校验、时间/血缘关联、正向运动学、阶段契约、跨链路时序、偏差定位与回归统计**仅用 Rust 实现唯一一份**（LLM 绝不估算阈值）；C/C++ 仅存在于“只写 POD 帧的零逻辑单头文件探针 `plectrum_probe.h`”（延后无明确消费者的引擎侧读取 C ABI）；**Plectrum Skill** 作为第一用户主入口，负责扫描用户源码自动生成配置/插桩、调用 MCP/CLI 获取确定性证据并回溯业务源码与固化回归测试。
 
 ### 2.2 仓库目录规划
 
 ```text
 Plectrum/
 ├── Cargo.toml                      # Rust Workspace 根配置
-├── CMakeLists.txt                  # 仅供 C/C++17 Header-only 探针编译检查与跨语言互操作测试
+├── CMakeLists.txt                  # C/C++17 Header-only 探针编译检查与跨语言互操作测试
 ├── README.md
 ├── LICENSE-APACHE                  # Open-Core 开源组件许可 (wire / probes)
 ├── LICENSE-MIT
-├── proto/
-│   └── plectrum/v1/trace.proto     # 原生 MCAP 消息与元数据 Schema 定义
 ├── include/
-│   └── plectrum/plectrum_probe.h   # 单文件零依赖 C11 / C++17 兼容实时 SHM 探针头
+│   └── plectrum/plectrum_probe.h   # 单文件零依赖 C11 / C++17 兼容 18ns 实时 SHM 探针头
 ├── crates/
-│   ├── plectrum-wire/              # [Apache-2.0/MIT] SHM 内存布局真值 (cbindgen 校验)、帧编解码
+│   ├── plectrum-wire/              # [Apache-2.0/MIT] SHM 内存布局真值与 plectrum.obs.v1 帧编解码
 │   ├── plectrum-probe/             # [Apache-2.0/MIT] 原生 Rust 实时无锁 SPSC 探针
-│   ├── plectrum-recorder/          # Sidecar 共享内存排空器、MCAP 写入器、采集健康账本
-│   ├── plectrum-model/             # Run / Stream / Observation、双维证据模型、报告 JSON Schema
-│   ├── plectrum-kinematics/        # 纯 Rust 轻量 URDF 树正向运动学 (含 mimic 耦合关节)
-│   ├── plectrum-core/              # 双路径流式水位线引擎、阶段契约、DAG 定位、Pinch & Tracking 任务包
-│   ├── plectrum-compare/           # 无状态三级 A/B 比较、分簇 Bootstrap、覆盖率门禁
-│   ├── plectrum-ffi/               # 最小不透明句柄 C ABI (libplectrum)
-│   ├── plectrum-py/                # PyO3 Python SDK 薄绑定
-│   └── plectrum-cli/               # 单一二进制：inspect / record / diagnose / compare / demo / mcp
+│   ├── plectrum-recorder/          # Sidecar 共享内存排空器、MCAP 写入器、三阶段采集健康账本
+│   ├── plectrum-model/             # Run / Stream / Observation、双维证据模型、报告 Schema
+│   ├── plectrum-kinematics/        # 纯 Rust 轻量 URDF 树正向运动学 (含 mimic) 与默认限位契约提取
+│   ├── plectrum-core/              # 双路径水位线引擎、硬约束优先阶段契约、跨链路时序、DAG 定位
+│   ├── plectrum-compare/           # 无状态三级 A/B 回归比较、覆盖率门禁、JUnit 导出
+│   ├── plectrum-py/                # PyO3 Python SDK 薄绑定 (M4 按需)
+│   └── plectrum-cli/               # 单一二进制：record / inspect / diagnose / compare / demo / mcp
+├── skills/
+│   └── plectrum/                   # [一等公民] 核心 Agentic Workflow Skill (自动接入 / 分诊追源码 / 回归固化)
+│       ├── SKILL.md
+│       ├── references/
+│       └── templates/
 ├── integrations/
 │   ├── foxglove/                   # 派生伴随 MCAP (foxglove.Event) 映射与布局模板
-│   └── agensi/                     # Agensi 合规纯文本 Skill 源码 (SKILL.md / references / templates / scripts)
+│   └── agensi/                     # Agensi 商业化专业诊断 Skill 套件配置与打包模板
 ├── benchmark/
-│   ├── generators/                 # 45 个确定性动作、多速率通信与故障注入生成器
+│   ├── scenarios/                  # 跨模块真实甩锅复现场景（如臂手时序失步碰倒物体）与故障注入集
 │   └── expected/                   # 独立解析真值与“禁止出现的结论”断言库
-├── xtask/                          # 构建辅助：cbindgen 布局校验、pack-agensi、verify-agensi
+├── xtask/                          # 构建辅助：pack-agensi、verify-agensi
 └── docs/
     ├── Plectrum-v1.0-Architecture-Design.md
+    ├── M1-M2-Wire-and-MCAP-Contract.md
+    ├── reviews/
+    └── references/
+```
     ├── reviews/v0.1-Three-Way-Peer-Review.md
     └── references/Plectrum-v0.1-Design.md
 ```
@@ -196,29 +212,32 @@ Slot Frame Layout:
 - 原生支持 `fixed`、`revolute`、`continuous`、`prismatic` 以及灵巧手/平行夹爪广泛使用的线性耦合 **`<mimic joint="..." multiplier="..." offset="..."/>` 关节**。
 - 同时输出**关节空间指标**（位置限位余量、速度饱和状态）与**任务空间派生量**（指定指尖/末端参考点在目标坐标系下的三维坐标、欧氏间距 `aperture_mm` 及侧向剪切错位向量）。遇到闭链或不支持的关节类型显式报错拒绝派生，绝不静默跳过。
 
-### 5.4 最小 4 参数单步重锚阶段契约（解决“限速器背锅”问题）
-限速器、平滑器与安全钳位按设计就会在快速目标阶跃时产生滞后。为区分“模块按设计限速”与“模块自身故障”，同时避免把契约写成会累积漂移的复杂控制器仿真器，每个阶段在其**原生声明空间**（如关节空间）配置最小 4 参数契约 `(r_max, bounds[lo, hi], tol, L_max)`：
+### 5.4 硬约束优先的 4 参数单步重锚阶段契约（解决“限速器背锅”与“超速漏报”双重问题）
+限速器、平滑器与安全钳位按设计就会在快速目标阶跃时产生滞后。每个阶段可在其**原生声明空间**（优先支持从 URDF `<limit>` 自动提取默认关节上下界与最大角速度，免手填）配置最小 4 参数契约 `(r_max, bounds[lo, hi], tol, L_max)`。
 
-对当前阶段输出 $y_k$（时间步长 $\Delta t_k$ 由本阶段相邻观测确定）及其上游输入 $u_k$，**每一步均以真实前一输出 $y_{k-1}$ 重新起算单步允许包络**：
-$$\hat{y}_k = \operatorname{clamp}\!\big(y_{k-1} + \operatorname{clip}(u_k - y_{k-1},\ -r_{\max}\Delta t_k,\ +r_{\max}\Delta t_k),\ \text{lo},\ \text{hi}\big)$$
-- $|y_k - u_k| \le \text{tol} \implies \texttt{TRACKING}$；
-- $|y_k - \hat{y}_k| \le \text{tol} \implies \texttt{BY\_DESIGN \{RATE\_LIMITED | SATURATED\}}$；
-- 其余且持续达最短驻留时间 $\implies \texttt{VIOLATION \{OVERSPEED | OUT\_OF\_BOUNDS | UNEXPLAINED\_LAG | WRONG\_DIRECTION\}}$。
+对当前阶段输出 $y_k$（时间步长 $\Delta t_k$ 由本阶段相邻观测确定）及其上游输入 $u_k$，**必须按“先硬约束、后跟踪与契约解释”的严格次序独立计算**（防止限速器失效超速跳变追上目标时因 $|y_k - u_k| \le \text{tol}$ 被误判为正常跟踪！）：
+1. **第一步：独立检查单步速度与位置上下界硬约束**：
+   - 若 $|y_k - y_{k-1}| > r_{\max}\Delta t_k + \text{tol} \implies \texttt{VIOLATION \{OVERSPEED\}}$；
+   - 若 $y_k < \text{lo} - \text{tol}$ 或 $y_k > \text{hi} + \text{tol} \implies \texttt{VIOLATION \{OUT\_OF\_BOUNDS\}}$；
+2. **第二步：在硬约束合法的前提下，以真实前一输出 $y_{k-1}$ 单步重锚起算允许包络**：
+   $$\hat{y}_k = \operatorname{clamp}\!\big(y_{k-1} + \operatorname{clip}(u_k - y_{k-1},\ -r_{\max}\Delta t_k,\ +r_{\max}\Delta t_k),\ \text{lo},\ \text{hi}\big)$$
+   - 若 $|y_k - u_k| \le \text{tol} \implies \texttt{TRACKING}$；
+   - 若 $|y_k - \hat{y}_k| \le \text{tol} \implies \texttt{BY\_DESIGN \{RATE\_LIMITED | SATURATED\}}$（同时可标记该时间段存在“上游目标与实际受限执行脱节”，服务 VLA 数采标签一致性审计）；
+   - 其余且持续达最短驻留时间 $\implies \texttt{VIOLATION \{UNEXPLAINED\_LAG | WRONG\_DIRECTION\}}$。
 
-**双层报告原则**：若最终任务未按时闭合，但 `limited` 全程处于 `BY_DESIGN`，报告必须**同时保留“最终任务未闭合（Fail）”与“限速阶段符合设计契约（`deviation_explained_by_contract`：目标请求速率超过契约上限 $r_{\max}$）”两项事实**——既不掩盖任务失败，也不冤枉正常工作的限速器。严禁从同一份被测数据自动拟合参数回填契约（防循环论证）。
+**双层报告原则**：若最终任务未按时达成，但 `limited` 全程处于 `BY_DESIGN`，报告必须**同时保留“最终任务失败（Fail）”与“限速阶段符合设计契约（`deviation_explained_by_contract`：上游请求速率超过契约上限 $r_{\max}$）”两项事实**——既不掩盖任务失败，也不冤枉正常工作的限速器。严禁从同一份被测数据自动拟合参数回填契约。
 
-### 5.5 DAG 异常前沿定位与完整事件生命周期
-- **DAG 最早异常前沿集合**：在存在并行分支的 DAG（如 `Target -> {IK, Filter} -> Merge`）中，不再按配置文件书写顺序强选唯一首偏阶段，而是输出**最早可证异常前沿节点集合（Minimal Failing Frontier Set）**及每条上游路径上的 `(last_passing_stage, first_failing_stage]` 半开区间与缺失节点列表。
-- **逐段增量贡献**：除相对目标的总误差外，固定输出相邻阶段间的增量变化 $\Delta e_s$，防止多段累积微偏全由最后越界的一段背锅。
-- **完整偏离生命周期**：显式记录 `DeviationEntered -> Recovered -> ReEntered` 事件序列（彻底修复 `proposal` 异常、`limited` 恢复、`command` 再次异常时的信息折叠漏洞）。
+### 5.5 DAG 异常前沿定位、完整事件生命周期与跨链路协同时序约束
+- **DAG 最早异常前沿集合**：在存在并行分支的 DAG（如 `Retarget -> {Arm_IK, Hand_Policy} -> ...`）中输出**最早可证异常前沿节点集合（Minimal Failing Frontier Set）**及每条上游路径上的 `(last_passing_stage, first_failing_stage]` 半开区间与缺失节点列表。
+- **逐段增量贡献与完整生命周期**：固定输出相邻阶段增量变化 $\Delta e_s$，并显式记录 `DeviationEntered -> Recovered -> ReEntered` 事件序列。
+- **跨链路任务协同时序约束（Cross-Chain Timing Constraints）**：
+  专门解决“机械臂与灵巧手各自单链路均正常，但整机配合失步把物体碰倒”的高频系统故障。支持声明锚定于同一可比时钟域的跨流里程碑时序断言：
+  $$t_{\text{milestone}}(S_A) + \Delta t_{\text{margin}} \le t_{\text{trigger}}(S_B)$$
+  例如：*“灵巧手指令/反馈达到闭合阈值（$\le \text{closed\_max}$）的时刻，必须比机械臂提起触发时刻（如 `arm_z` 或提起标志越过阈值）至少早 `margin_ms`”*。违例时自动结合两侧 DAG 与阶段契约指出是哪一条分支的哪一阶段引入了关键时序退化。
 
-### 5.6 首批双内置领域任务包（编译期强类型 Trait，不引入脚本 DSL）
-1. **`DexterousPinch`（灵巧手捏合诊断包）**：
-   - 支持从目标轨迹带滞回与驻留时间自动推导 `approach -> closure -> hold -> release` 阶段（`value_origin: derived`；若用户提供显式阶段标签则优先采用并校验分歧；支持中途切入或中断周期的优雅降级）。
-   - **自由闭合 vs 有物体接触夹持双模式（防循环洗白铁律）**：`contact_mode: free | object { width_mm: [w_min, w_max]? }` **必须由任务配置或周期标签显式声明，严禁因间距未闭合自动切换模式**（必备验收反例：同一份停在 8 mm 且电流升高的记录，在 `free` 模式下必须判阻挡失败 `FAIL`，在 `object` 模式下才可判接触一致）。
-   - **`object` 模式接触代理谓词**：取同周期 `approach` 段自由运动电流中位数 `I0` 与 `MAD` 建立周期内免标定基线；双指均满足位置停滞 `STALL`（$|v_{\text{fb}}| \le v_\epsilon$ 持续 $\ge T_{\min}$ 且闭合方向 `cmd - fb >= g_min`）与负载上升 `LOAD`（$I - I_0 \ge \max(k\cdot\text{MAD}, \Delta I_{\min})$），且间距落入声明宽度带时，输出 `closure_state = blocked_contact_consistent`；保持段间距继续塌缩或负载跌回基线分别生成打滑/失接触假设；无外部提起/触觉传感器/结果证据时，`grasp_success` **恒为 `null`**。
-2. **`TrajectoryTracking`（通用多通道轨迹跟踪诊断包）**：
-   - 无需四阶段捏合标签，面向任意关节空间、平行夹爪、手腕/机械臂 SE(3) 或标量控制链路，执行逐通道跟踪误差、阶段契约核查、饱和统计、延迟增量与 DAG 偏差前沿定位，直接验证底层协议的跨本体通用性。
+### 5.6 内置领域任务能力（编译期强类型 Trait，通用优先）
+1. **`TrajectoryTracking` & 跨链路协同检查（通用主力）**：无需四阶段捏合标签，覆盖任意多通道关节空间、平行夹爪、机械臂/手腕位姿与跨设备时序配合，结合 URDF FK 同步核查关节空间限幅与末端空间偏差。
+2. **`DexterousPinch`（灵巧手遥操作标杆场景）**：支持显式阶段标签与可选目标滞回分段；`contact_mode: free | object { width_mm? }` 必须显式声明（严禁因未闭合自动切模式洗白阻挡故障），无外部结果证据时 `grasp_success` 恒为 `null`（延后手型强耦合的复杂打滑猜测，先在真机数据上做实最小闭环）。
 
 ---
 
@@ -241,24 +260,22 @@ $$\hat{y}_k = \operatorname{clamp}\!\big(y_{k-1} + \operatorname{clip}(u_k - y_{
 ### 7.1 统一数值确定性合同
 全核心统一使用 IEEE-754 `f64`，禁用 fast-math 与任何隐式 FMA 融合乘加，固定数组归约与稳定排序次序，浮点数序列化采用 `ryu` 最短无损往返表示，确保 `x86_64` 开发机/服务器与 `aarch64`（Jetson / Apple Silicon）对同一输入产出的报告满足跨入口、跨架构确定性一致。
 
-### 7.2 CLI、SDK、Foxglove 与本地 MCP Server
+### 7.2 CLI、本地 MCP Server 与一等公民 Plectrum Skill
 1. **单一原生二进制 `plectrum`**：
-   - `plectrum inspect <trace> [--config run.json]`：数据体检、采集三阶段完整性、时钟与可执行判据覆盖清单；
    - `plectrum record --shm <session> --out raw.mcap`：启动 Rust 采集 Sidecar；
-   - `plectrum diagnose <trace> --config run.json [--format json|md|html] [--foxglove-overlay overlay.mcap]`：单次确定性诊断，可选生成 Foxglove 派生标记 MCAP；
-   - `plectrum compare <baseline> <candidate> [--fail-on regression|coverage_drop|new_hard_violation] [--junit ci.xml]`：三级回归比较与 CI 门禁；
-   - `plectrum mcp`：启动轻量本地 **stdio MCP Server**（仅暴露与 `inspect / diagnose / compare` 一一对应的 3 个确定性 Tool，零状态膨胀），供 Claude Code、Cursor、Antigravity 等 Agent 直接调用；
-   - `plectrum demo`：内存生成确定性多速率合成样例与故障注入演示。
-2. **C ABI 与 Python SDK**：`plectrum-ffi` 导出最小不透明句柄 C 头，`plectrum-py` 构建跨平台 `abi3` Python Wheel 服务算法研究员与 Jupyter Notebook。
+   - `plectrum inspect <trace> [--config run.json]`：采集三阶段完整性与预检；
+   - `plectrum diagnose <trace> [--config run.json] [--format json|md|html] [--foxglove-overlay overlay.mcap]`：单次确定性分诊；
+   - `plectrum compare <baseline> <candidate> [--baseline-config ...] [--candidate-config ...] [--fail-on regression|coverage_drop|new_hard_violation] [--junit ci.xml]`：无状态三级回归比较与 CI 门禁；
+   - `plectrum mcp`：启动轻量本地 **stdio MCP Server**（暴露 `plectrum_inspect`、`plectrum_diagnose`、`plectrum_compare` 三个确定性 Tool），供 Claude Code、Codex、Cursor、Antigravity 等 Agent 零损耗直调；
+   - `plectrum demo`：内存生成确定性多速率故障注入样例。
+2. **一等公民 `skills/plectrum`（第一用户主入口，与引擎在 M3 同步交付）**：
+   - **工作流 ① 零门槛自动接入（`Auto-Onboard & Instrument`）**：Agent 自动扫描用户的机器人代码库、URDF 与既有 `rosbag2 / MCAP`，免手写生成 `run.json` DAG 与阶段契约配置，或按第 1/2 档标准在 C++/Rust 控制边界安全插入 `plectrum_probe.h`；
+   - **工作流 ② 确定性分诊与源码追凶（`Triage & Code Localization`）**：强制通过 `plectrum mcp` / CLI 获取确定性偏差前沿、阶段契约状态与跨链路时序差（严禁 LLM 自行写脚本猜阈值），明确区分“移交厂商上位机的硬件问题”与“上游软件链路问题”，并直接关联业务仓库源码与 `git diff` 定位问题代码；
+   - **工作流 ③ 一键回归焊死（`Lock-in Regression`）**：修复后自动将本次故障录制沉淀为可重复执行的 `plectrum compare --fail-on` 回归门禁。
 
-### 7.3 GitHub 独立 Toolkit + Agensi 专业诊断 Skill 双渠道架构
-针对“**GitHub 积累开发者生态影响力 + Agensi 销售专业诊断工作流 Skill**”双渠道战略，同时严格遵守 Agensi 平台“纯文本 ZIP、无二进制、禁止强绑站外自建引流导致无本地安装即不可用”的审核边界，采用**单核双模式协同设计**：
-
-| 维度 | GitHub 渠道（`plectrum` Open-Core Toolkit） | Agensi 渠道（`plectrum-diagnostics.zip` 商业 Skill） |
-|---|---|---|
-| **交付物形态** | Rust 原生 CLI/MCP 二进制、`plectrum_probe.h`、Rust 探针、Python Wheel、完整协议与基准集 | 纯文本合规 ZIP（`SKILL.md`、`references/`、`templates/`、`<20 KB` 纯标准库辅助脚本），由 `cargo xtask pack-agensi` 一键打包并经 `verify-agensi` 双环境沙箱校验 |
-| **模式 A：免安装独立可用模式（保底过审与独立商业价值）** | — | **零外部二进制依赖即可工作**：对用户已有的结构化诊断报告/证据摘要执行充分性审计、缺口识别、限速契约 vs 真实故障假设排除、Foxglove 排查指引与下一项对照实验设计（脚本只做 Schema/格式校验，**绝不重写第二套数值判据引擎**） |
-| **模式 B：本地引擎自动加速模式** | 提供全量多速率 MCAP 解析、URDF FK、双路径诊断与三级 A/B 计算 | 当检测到买家本地环境已安装 `plectrum` CLI（或已连接本地 `plectrum mcp`）时，自动无缝调用原生引擎直接分析原始多速率 MCAP/CSV 录制数据（脚本仅做 `--version` 探测，绝不擅自联网下载或执行安装命令，且包内不含任何站外推广引流链接） |
+### 7.3 GitHub 独立 Toolkit + Agensi 专业诊断 Skill 双渠道飞轮
+- **GitHub 渠道（`plectrum` Open-Core Toolkit）**：开源协议与 `18 ns` 探针 + 原生 CLI/MCP 引擎 + 基础开发 Skill，打造跨模块动作回归的事实标准与技术壁垒（确保无人能仅靠抄走提示词复刻核心能力）。
+- **Agensi 渠道（`plectrum-diagnostics.zip` 专业工作流 Skill 套件）**：基于 `skills/plectrum` 与高级行业排障手册（臂手协同时序分诊、限速契约冲突调优、VLA 遥操作数采限幅脏标签清洗等），通过 `cargo xtask pack-agensi / verify-agensi` 一键构建合规纯文本 ZIP。
 
 ---
 
@@ -284,12 +301,12 @@ $$\hat{y}_k = \operatorname{clamp}\!\big(y_{k-1} + \operatorname{clip}(u_k - y_{
   14. **真机单试验连续多周期自相关（防伪重复）**：独立试验数 `< N_min` 时拒绝输出泛化置信区间；
   15. **覆盖率恶化伪装误差下降**：候选版丢失高难片段时独立触发覆盖率回归门禁。
 
-### 8.2 五阶段实施路线图（M1–M5）
+### 8.2 五阶段实施路线图（M1–M5 · 战略聚焦重排后）
 
-| 里程碑 | 核心交付物 | 关键验收门禁（Definition of Done） |
-|---|---|---|
-| **M1 · 协议与双路径离线核心** | Rust Workspace 骨架、`plectrum-model`、MCAP 基础读写、v0.1 CSV/JSONL 兼容读入、双路径流式水位线内核、`inspect` 基础体检与最小 CLI | 原设计手算样例、缺口反例、时钟反例及高频瞬态毛刺场景 100% 通过；有界内存合同测试通过 |
-| **M2 · 实时探针与 SHM 采集闭环** | 单文件 `plectrum_probe.h`（C11/C++17）、`plectrum-probe`、每线程 SPSC POSIX SHM、`plectrum-recorder` Sidecar、三阶段采集完整性账本 | **最高工程风险关口**：通过 C++17 写 → Rust 读跨语言互操作、满载丢弃、半写崩溃、落盘前中断回绕等 10 项压力故障注入测试（覆盖 Linux 与 macOS），实测探针热路径 P99 耗时 |
-| **M3 · 运动学、契约与双任务包** | `plectrum-kinematics`（URDF + `mimic`）、4 参数单步重锚阶段契约、DAG 前沿定位、`DexterousPinch`（含 `free`/`object` 模式）与 `TrajectoryTracking` | 第二任务无需改动底层协议；通过**至少一份真实或硬件在环（HIL）多速率关节空间录制数据**端到端闭环验证 |
-| **M4 · 三级回归与多端工程接口** | `plectrum-compare`（严格回放 + 分簇 Bootstrap + 覆盖率门禁）、`--fail-on` / JUnit、`plectrum-ffi` C ABI、`plectrum-py` Wheel、本地 stdio `plectrum mcp`、Foxglove 派生标记 MCAP | 45 个基准场景全绿；CLI / C ABI / Python / MCP 跨入口以及 `x86_64` / `aarch64` 跨架构输出一致性校验通过 |
-| **M5 · 双渠道商业发行就绪** | Open-Core 许可证边界审查、GitHub 发行构建流水线、`integrations/agensi` 专家诊断包及 `xtask pack-agensi / verify-agensi` | Agensi Skill 在“无本地 Toolkit 纯净沙箱”与“已装本地 CLI 加速环境”双模式下均通过自动化合规与一致性验收 |
+| 里程碑 | 状态 | 核心交付物 | 关键验收门禁（Definition of Done） |
+|---|---|---|---|
+| **M1 · 协议与双路径流式核心** | **已完成 ✅** | `plectrum-model`、MCAP/CSV/JSONL 读写、有界水位线双路径求值引擎、`inspect/diagnose/demo` CLI | 手算基准、缺口区间退化、独立时钟反例、`73 ms` 高频瞬态毛刺、DAG 并行前沿与三重内存上限测试全绿 |
+| **M2 · 18ns 实时探针与 SHM 采集** | **已完成 ✅** | 单文件 `plectrum_probe.h`（C11/C++17/20）、`plectrum-probe`、每线程 SPSC POSIX SHM、`plectrum-recorder`、三阶段完整性账本 | 实测热路径 C++17 `P50=18ns/P99=28ns`、Rust `P50=15ns/P99=22ns`；10 项崩溃/满载/回绕压测与 C++17→SHM→MCAP→CLI 端到端全绿 |
+| **新 M3 · 核心分诊+回放回归闭环 & Skill v1** | **进行中 🚀** | ① `plectrum-kinematics`（URDF + `mimic` + 默认限位契约提取）；② 硬约束优先 4 参数阶段契约 + **跨链路协同时序约束** + 三档冷启动（含源时间戳血缘透传适配）；③ **提前落地的 `plectrum compare`（Tier-1 严格回放对比 + 覆盖率门禁 + `--fail-on` / JUnit）** + 本地 stdio `plectrum mcp`；④ **一等公民 `skills/plectrum`（自动接入 / 分诊追源码 / 回归固化三大工作流）** | 跑通“臂 `250ms` 提起 vs 手因策略晚 `70ms` + 合法限速至 `300ms` 闭合导致碰倒物体”的完整跨模块分诊与 `compare` 回归拦截闭环；通过 `Agent + Plectrum Skill + 引擎` 端到端实测 |
+| **新 M4 · 真机多试验统计、可视化协同与数采审计** | 待启动 | Tier-2 真机多试验分簇统计比较（Cluster Bootstrap + Hodges-Lehmann 位移）、Foxglove 派生时间轴标记 MCAP、单文件交互式 HTML 报告、按需 `plectrum-py` Python 绑定及 VLA 数采“限幅饱和脏标签”专项 Skill 工作流 | 多试验防伪重复统计与覆盖率恶化门禁全绿；Foxglove 叠加层与交互 HTML 报告开箱即用 |
+| **新 M5 · GitHub + Agensi 双渠道商业发布** | 待启动 | 跨平台预编译发行流水线（Linux `x86_64` / Jetson `aarch64` / macOS）、`integrations/agensi` 商业工作流套件及 `xtask pack-agensi / verify-agensi` | GitHub 独立安装体验与 Agensi 纯文本合规打包校验双双通过 |
