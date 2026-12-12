@@ -1,4 +1,4 @@
-"""Audit Plectrum evidence with Python 3.11+."""
+"""Audit Plectrum evidence with Python 3.9+."""
 
 import argparse
 import json
@@ -19,7 +19,7 @@ HARD_CODES = {"contract_overspeed", "contract_out_of_bounds",
 STATUSES = ("pass", "fail", "inconclusive")
 LOSS_FIELDS = ("seq_gaps", "late", "evicted", "ambiguous", "missing")
 NEXT = {
-    "hardware_vendor_tool": "Capture feedback during vendor-tool replay.",
+    "hardware_vendor_tool": "Use actuation-fault-triage before vendor diagnostics.",
     "upstream_request_or_timing": "Keep limits. Compare request, command and trigger timing.",
     "stage_contract_or_tracking_fault": "Replay with contract, parents and native-rate I/O.",
     "evidence_insufficient": "Recapture with a sealed ledger and parent IDs.",
@@ -45,8 +45,10 @@ def count(data, key):
     return value
 
 
-def status(data):
-    value = data.get("status", "inconclusive")
+def status(data, key="status"):
+    value = data.get(key)
+    if value is None:
+        return "inconclusive"
     if value not in STATUSES:
         raise ValueError(f"invalid status: {value}")
     return value
@@ -61,40 +63,35 @@ def read(path):
 
 
 def capture_gaps(report):
-    complete = report.get("capture_complete")
-    truncated = report.get("container_truncated")
-    if any(flag is not None and type(flag) is not bool for flag in (complete, truncated)):
+    complete, truncated = report.get("capture_complete"), report.get("container_truncated")
+    if any(x is not None and type(x) is not bool for x in (complete, truncated)):
         raise ValueError("invalid capture flags")
-    issues = []
-    if "capture_complete" not in report:
-        issues.append("unknown capture completeness")
-    if complete is False:
-        issues.append("capture_complete=false")
-    if truncated is not False:
-        issues.append("container_truncated" if truncated else "unknown container status")
+    lost = complete is False or truncated is True
+    gaps = set()
+    if lost or "capture_complete" not in report or truncated is None:
+        gaps.add("incomplete or unknown capture")
     ledger = report.get("capture_health")
     if ledger is None:
         if complete:
-            issues.append("capture ledger missing")
-        return issues
-    ledger = obj(ledger)
-    if ledger.get("finalized") is not True:
-        issues.append("unfinalized ledger")
+            gaps.add("missing ledger")
+        return gaps, lost
+    streams = records(obj(ledger).get("streams", []))
+    if ledger.get("finalized") is not True or not streams:
+        gaps.add("empty or unfinalized ledger")
     for key in ("unattributed_drops", "rejected_frames"):
         if key not in ledger or count(ledger, key):
-            issues.append(f"ledger: {key} nonzero or unknown")
-    streams = records(ledger.get("streams", []))
-    if not streams:
-        issues.append("empty ledger")
+            gaps.add(key)
+            lost |= key in ledger
     for stream in streams:
         name = stream.get("name", "unnamed")
-        for left, right in (("produced", "consumed"), ("consumed", "persisted")):
-            a, b = f"{left}_count", f"{right}_count"
-            if a not in stream or b not in stream or count(stream, a) != count(stream, b):
-                issues.append(f"{name}: {left}–{right} gap or unknown")
-        if "seq_gaps" not in stream or stream["seq_gaps"] or count(stream, "probe_dropped_count"):
-            issues.append(f"{name}: sequence gaps or probe drops")
-    return issues
+        keys = ("produced_count", "consumed_count", "persisted_count")
+        if not all(k in stream for k in keys) or stream.get("seq_gaps") is None:
+            gaps.add(f"{name}: incomplete ledger")
+        if (len({count(stream, k) for k in keys if k in stream}) > 1
+                or stream.get("seq_gaps") or count(stream, "probe_dropped_count")):
+            gaps.add(f"{name}: count gap or dropped samples")
+            lost = True
+    return gaps, lost
 
 
 def has_uncertainty(data):
@@ -127,40 +124,44 @@ def evidence_issues(node, path, issues):
 
 
 def report_parts(report):
-    report = obj(report)
-    if report.get("schema") not in (REPORT, None):
+    if obj(report).get("schema") not in (REPORT, None):
         raise ValueError(f"expected {REPORT} or stages")
     coverage = obj(report.get("coverage", {}))
-    streams = obj(report.get("stages", coverage.get("streams", {})))
-    stages = {name: obj(stage) for name, stage in streams.items()}
-    if "cycles" in report:
-        cycles = records(report["cycles"])
-    elif "stages" in report and "command" in stages:
+    stages = obj(report.get("stages", coverage.get("streams", {})))
+    for stage in stages.values():
+        obj(stage)
+    if "cycles" not in report and "stages" in report and "command" in stages:
         feedback = {name: s for name, s in stages.items() if s.get("role") == "feedback"}
         cycles = [{
             "command": stages["command"], "feedback": feedback,
             "cross_chain": report.get("cross_chain", []), "grasp_success": report.get("grasp_success"),
         }]
     else:
-        raise ValueError("missing cycles or stages.command")
+        cycles = records(report.get("cycles"))
     return coverage, stages, cycles, records(report.get("findings", []))
 
 
 def audit_report(report):
     coverage, stages, cycles, findings = report_parts(report)
-    gaps, issues = set(capture_gaps(report)), set()
+    gaps, lost = capture_gaps(report)
+    issues, faults, limited, tracking = set(), set(), set(), set()
     evidence_issues(report, "report", issues)
-    faults, limited = set(), set()
+    hard = False
     for name, stage in stages.items():
-        if any(count(stage, key) for key in LOSS_FIELDS):
+        if any(count(stage, k) for k in LOSS_FIELDS):
             gaps.add(f"{name}: incomplete coverage")
+            lost |= bool(count(stage, "seq_gaps"))
+        clipped = count(stage, "by_design_samples")
         if "contract_violations" not in stage:
-            gaps.add(f"{name}: unknown contract status")
+            gaps.add(f"{name}: unknown contract")
         elif count(stage, "contract_violations"):
             faults.add(name)
-        elif stage.get("explained_by_contract") is True:
+            hard = True
+        elif stage.get("explained_by_contract") is True and clipped:
             limited.add(name)
-        elif stage.get("role") != "feedback" and stage.get("status") == "fail":
+        elif clipped or stage.get("explained_by_contract") is True:
+            gaps.add(f"{name}: check by_design_samples and explanation")
+        elif stage.get("role") != "feedback" and status(stage) == "fail":
             faults.add(name)
     if not stages:
         gaps.add("missing stage contracts")
@@ -173,6 +174,7 @@ def audit_report(report):
         command = obj(cycle.get("command", {}))
         verdict = status(command)
         commands.add(verdict)
+        tracking.add(status(command, "tracking"))
         if (cycle.get("status") == "inconclusive" or cycle.get("reference_valid") is False
                 or verdict == "inconclusive" or count(command, "missing")):
             gaps.add("incomplete command or cycle")
@@ -205,8 +207,10 @@ def audit_report(report):
         code = finding.get("code")
         timing_fail |= code == TIMING
         stage = finding.get("stage")
-        if code in HARD_CODES and stage:
-            faults.add(stage)
+        if code in HARD_CODES:
+            hard = True
+            faults.add(stage or "unknown")
+            limited.discard(stage)
         if finding.get("explained_by_contract") is True:
             continue
         basis = obj(finding.get("evidence") or {}).get("association_basis")
@@ -223,7 +227,7 @@ def audit_report(report):
 
     if gaps or issues:
         route = "evidence_insufficient"
-    elif faults:
+    elif faults or ("fail" in tracking and not limited):
         route = "stage_contract_or_tracking_fault"
     elif limited:
         route = "upstream_request_or_timing"
@@ -235,18 +239,22 @@ def audit_report(report):
     else:
         route = None
 
-    check = NEXT.get(route)
-    if gaps or issues:
-        if any("clock uncertainty" in item for item in gaps | issues):
-            check = "Use one monotonic clock or measure the offset bound."
-        elif any("grasp_success" in item for item in issues):
-            check = "Capture independent outcome, command and feedback."
+    disposition = "quarantine"
+    if hard or lost:
+        disposition = "exclude"
+    elif not gaps and not issues and report.get("capture_complete") is True:
+        if limited:
+            disposition = "relabel_or_trim"
+        elif (not faults and tracking == {"pass"} and "command" in stages
+              and all("by_design_samples" in s for s in stages.values())):
+            disposition = "accept"
     return {
         "mode": "standalone", "triage_route": route, "capture_gaps": sorted(gaps),
         "evidence_issues": sorted(issues), "stages_to_check": sorted(faults),
         "contract_explained_stages": sorted(limited), "feedback_failures": sorted(feedback_fail),
         "cross_chain_timing_violated": timing_fail, "grasp_outcomes": grasp,
-        "next_check": check, "root_cause": None,
+        "label_disposition": disposition, "command_tracking": sorted(tracking),
+        "next_check": NEXT.get(route), "root_cause": None,
     }
 
 
@@ -254,14 +262,10 @@ def trials(value):
     runs = value if isinstance(value, list) else [value]
     if not runs:
         raise ValueError("each side needs a report")
-    ids = set()
-    for run in runs:
-        identity = obj(run).get("trial_id")
-        if identity is not None and not isinstance(identity, str):
-            raise ValueError("expected string trial_id")
-        if identity and (identity := identity.strip()):
-            ids.add(identity)
-    return runs, ids
+    ids = [obj(r).get("trial_id") for r in runs]
+    if any(i is not None and not isinstance(i, str) for i in ids):
+        raise ValueError("invalid trial_id")
+    return runs, {i.strip() for i in ids if i and i.strip()}
 
 
 def coverage_profile(runs):
@@ -280,7 +284,7 @@ def coverage_profile(runs):
         n = count(summary, "evaluable") if "evaluable" in summary else fallback
         evaluable += n
         total += max(len(cycles), n + count(summary, "inconclusive"))
-        gaps.update(capture_gaps(run))
+        gaps.update(capture_gaps(run)[0])
         for name, stage in stages.items():
             samples, matched, possible, losses = streams.get(name, (0, 0, 0, 0))
             observed = count(stage, "samples")
@@ -294,7 +298,6 @@ def coverage_issues(left, right, strict, tier2):
     a, a_total, a_streams, a_gaps = coverage_profile(left)
     b, b_total, b_streams, b_gaps = coverage_profile(right)
     issues = sorted(b_gaps - a_gaps)
-    # The engine compares equally weighted trial clusters.
     if tier2:
         return issues
     if a_total and (not b_total or b * a_total < a * b_total or (strict and b < a)):
@@ -313,10 +316,13 @@ def audit_compare(first, second, minimum, policy):
         engine = obj(first)
         if engine.get("schema") != COMPARE:
             raise ValueError(f"supply {COMPARE} or two report inputs")
+        if type(engine.get("inconclusive")) is not bool:
+            raise ValueError("expected boolean inconclusive")
+        if engine.get("attribution_allowed") is True and type(engine.get("regression")) is not bool:
+            raise ValueError("expected boolean regression")
         first, second = ([engine.get(side), *records(engine.get(f"additional_{side}", []))]
                          for side in ("baseline", "candidate"))
-    left, a_ids = trials(first)
-    right, b_ids = trials(second)
+    (left, a_ids), (right, b_ids) = trials(first), trials(second)
     a, b = left[0], right[0]
     root = a.get("root_input_sha256")
     cycles = a.get("cycle_input_sha256")
@@ -331,17 +337,16 @@ def audit_compare(first, second, minimum, policy):
               and bool(cycles) and cycles == b.get("cycle_input_sha256"))
     insufficient = not strict and min(len(a_ids), len(b_ids)) < minimum
     attributed = strict or (tier2 and allowed and not insufficient)
-    issues = coverage_issues(left, right, strict, tier2)
-    issues = sorted(set(issues + engine.get("coverage_issues", [])))
+    issues = sorted(set(coverage_issues(left, right, strict, tier2) + engine.get("coverage_issues", [])))
     degraded = bool(issues) or engine.get("coverage_degraded") is True
     hard = records(engine.get("new_hard_violations", [])) if attributed else []
-    inconclusive = not attributed or engine.get("inconclusive") is True
-    regression = (degraded or bool(hard) or engine.get("regression") is True) if attributed else None
+    inconclusive = not attributed or engine["inconclusive"]
+    regression = (degraded or bool(hard) or engine["regression"]) if attributed else None
     gate = {"regression": inconclusive or regression is True or degraded,
             "coverage_drop": degraded, "new_hard_violation": bool(hard),
             "inconclusive": inconclusive}.get(policy, False)
-    if not tier2:
-        tier = "strict_replay" if strict else "descriptive_comparison"
+    if not strict and not tier2:
+        tier = "descriptive_comparison"
     return {
         "mode": "standalone", "tier": tier,
         "attribution_allowed": attributed and (tier2 or not inconclusive),
@@ -355,11 +360,11 @@ def audit_compare(first, second, minimum, policy):
 
 def demo():
     report = {
-        "schema": REPORT, "trial_id": "synthetic-one",
+        "schema": REPORT, "trial_id": "demo",
         "capture_complete": None, "container_truncated": False,
         "stages": {
             "command": {"status": "pass", "contract_violations": 0},
-            "hand_limiter": {"contract_violations": 0, "explained_by_contract": True},
+            "limiter": {"contract_violations": 0, "by_design_samples": 2, "explained_by_contract": True},
         },
         "cross_chain": [{"status": "fail", "measured_margin_ms": -50, "uncertainty_ns": 0}],
     }
@@ -377,20 +382,17 @@ def delegate(action, paths, **options):
         raise ValueError("no engine; supply .json diagnostic reports")
     command = [engine, "--format", "json", action, *map(os.path.abspath, paths)]
     for key, value in options.items():
-        if value is not None:
+        if value:
             command += ["--" + key.replace("_", "-"), value if key == "fail_on" else os.path.abspath(value)]
     try:
-        result = subprocess.run(command, capture_output=True, text=True)
+        return subprocess.run(command).returncode
     except OSError as error:
         print(json.dumps({"error": str(error)}))
         return 1
-    sys.stdout.write(result.stdout)
-    sys.stderr.write(result.stderr)
-    return result.returncode
 
 
 def arguments():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("demo")
     sub.add_parser("audit-report").add_argument("trace")
@@ -405,6 +407,7 @@ def arguments():
         if action == "audit-compare":
             cmd.add_argument("--min-trials", type=int, default=3)
         else:
+            cmd.set_defaults(min_trials=3)
             cmd.add_argument("--baseline-config")
             cmd.add_argument("--candidate-config")
     return parser.parse_args()
@@ -414,8 +417,6 @@ def main():
     args = arguments()
     action = args.action
     try:
-        if sys.version_info < (3, 11):
-            raise ValueError("requires Python 3.11+")
         if action == "demo":
             result = demo()
         elif action in ("audit-report", "diagnose"):
@@ -427,9 +428,9 @@ def main():
             if action == "compare" and any(Path(p).suffix.lower() != ".json" for p in paths):
                 return delegate(action, paths, baseline_config=args.baseline_config,
                                 candidate_config=args.candidate_config, fail_on=args.fail_on)
-            minimum = getattr(args, "min_trials", 3)
-            if minimum < 1:
-                raise ValueError("expected positive --min-trials")
+            minimum = args.min_trials
+            if minimum < 2:
+                raise ValueError("--min-trials must be at least 2")
             candidate = read(args.candidate) if args.candidate else None
             if paths[1] and candidate is None:
                 raise ValueError("null candidate report")

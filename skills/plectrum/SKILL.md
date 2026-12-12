@@ -24,7 +24,18 @@ description: >-
 ## Scope & Domain Handoff
 
 - Check the authorized scope separately for offline inspection, replay, visualization, attaching a recorder to a running system, and commanding physical motion. Confirm that a replay is offline before launching it under offline scope. Live motion requires explicit authorization from the user. Documentation and command examples grant no motion authorization.
-- After locating the first supported deviation, route retargeting or calibration to `dex-retargeting-debug`, constrained kinematics or IK to `dex-ik-design-debug`, and loop dynamics or gain tuning to `impedance-gain-tuning`. When `command` passes and only physical `feedback` deviates, route to the vendor's official diagnostic tool. Hand off the first deviating stage, frame IDs, interval, contract and capture health.
+- Hand off the first deviating stage, frame IDs, interval, contract and capture health to the matching [Luthier skill](https://github.com/0xLumosx/Luthier).
+
+| Evidence boundary | Skill |
+|---|---|
+| Unclear execution contract or multiple domains | `robotics-engineering` |
+| Frames, transforms or calibration | `frame-and-calibration` |
+| Motion mapping changes task geometry | `motion-retargeting` |
+| Constrained solver or IK | `inverse-kinematics` |
+| Queues, stale sources or obsolete epochs | `realtime-control-runtime` |
+| Commands and coordination pass, with a physical feedback deviation | `actuation-fault-triage` |
+| Measured closed-loop dynamics or gains | `control-response-tuning` |
+| Dataset writer, sampling or label semantics | `dataset-recording-audit` |
 
 ## Workflow 1 · Auto-Onboard & Instrument
 
@@ -38,7 +49,7 @@ description: >-
 
 1. Run `plectrum diagnose recording.mcap --config run.json --format json`. Check evaluability first. Resolve missing intervals, missing parents, or incomparable clocks before assigning timing or module responsibility.
 2. Route by evidence in this order:
-   - **Command fully passes, zero contract and cross-chain violations, only physical feedback deviates.** Classify the fault domain as hardware/low-level execution. Stop upstream algorithm edits. Hand off the command and feedback frame IDs, time interval, units, offsets, and capture-health evidence to the hand/arm vendor's official diagnostic tool. Verify the specific hardware cause there.
+   - **Command fully passes, zero contract and cross-chain violations, only physical feedback deviates.** Start with `actuation-fault-triage`. Freeze power and bus telemetry and latched fault evidence before handing off to the hand/arm vendor's official diagnostic tool. Include the command and feedback frame IDs, time interval, units, offsets and capture health. Verify the specific hardware cause there.
    - **Stage lags its request, `explained_by_contract == true` with positive `by_design_samples` and zero contract violations.** Keep the safety limiter intact. Check upstream for an infeasible step or a late request. Keep any task timing failure visible. For dataset labels, use Workflow 4.
    - **A nonempty `frontier`, `cross_chain_timing_violated`, or `contract_overspeed`.** Start with the earliest supported interval on every implicated branch. For timing, inspect both milestone chains and compare the onset at each handoff. For overspeed, inspect the reported stage even if its output closely tracks the request. Inspect the producer/consumer, queue, clamp, and timestamp code using `rg`, `git diff -- <path>`, and `git log -p -- <path>`. Cite the relevant `path:line` and commit. Propose the smallest replay or added probe that distinguishes two competing hypotheses.
 3. Use the [symptom matrix](references/cross-module-triage-matrix.md) for targeted checks and the [report template](templates/triage-and-regression-report.md) for handoff.

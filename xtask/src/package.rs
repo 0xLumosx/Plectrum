@@ -15,9 +15,9 @@ use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter, write::SimpleFileO
 pub const SCRIPT: &str = "scripts/audit_evidence.py";
 const FILES: [&str; 5] = [
     "SKILL.md",
-    SCRIPT,
     "references/evidence-and-contracts.md",
     "references/triage-playbooks.md",
+    SCRIPT,
     "templates/diagnostic-audit-report.md",
 ];
 const SCRIPT_LIMIT: usize = 20_000;
@@ -25,7 +25,14 @@ const SCRIPT_LIMIT: usize = 20_000;
 static FORBIDDEN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)[a-z][a-z0-9+.-]*://|github\.com|agensi\.io|",
-        r"\b(?:pip3?|cargo|brew)\s+install\b|",
+        r"\b(?:pip3?|cargo|brew)\s+install\b",
+    ))
+    .unwrap()
+});
+
+static FORBIDDEN_PYTHON: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)",
         r"\b(?:urllib|http|socket|requests|pip|eval|exec)\b|\bshell\s*=\s*true\b",
     ))
     .unwrap()
@@ -39,7 +46,14 @@ fn check_text(name: &str, bytes: &[u8]) -> Result<()> {
             .any(|c| c.is_control() && !matches!(c, '\r' | '\n' | '\t')),
         "{name}: binary control character"
     );
-    if let Some(found) = FORBIDDEN.find(content) {
+    let forbidden = FORBIDDEN.find(content).or_else(|| {
+        if name.ends_with(".py") {
+            FORBIDDEN_PYTHON.find(content)
+        } else {
+            None
+        }
+    });
+    if let Some(found) = forbidden {
         anyhow::bail!("{name}: forbidden content {:?}", found.as_str());
     }
     if name == SCRIPT {
@@ -96,11 +110,30 @@ pub fn pack(source: &Path, out: &Path) -> Result<()> {
         println!("{name}  {} bytes", bytes.len());
     }
     let file = zip.finish()?;
+    match_luthier_zip_headers(file)?;
     file.rewind()?;
     let mut hash = Sha256::new();
     io::copy(file, &mut hash)?;
     temporary.persist(out)?;
     println!("{:x}  {}", hash.finalize(), out.display());
+    Ok(())
+}
+
+fn match_luthier_zip_headers(file: &mut File) -> Result<()> {
+    let mut archive = ZipArchive::new(file)?;
+    let mut headers = Vec::with_capacity(archive.len());
+    for index in 0..archive.len() {
+        let entry = archive.by_index_raw(index)?;
+        headers.push((entry.header_start(), entry.central_header_start()));
+    }
+    let file = archive.into_inner();
+    // Luthier's Python ZipInfo uses ZIP 2.0 and a Unix creator.
+    for (local, central) in headers {
+        file.seek(SeekFrom::Start(local + 4))?;
+        file.write_all(&[20, 0])?;
+        file.seek(SeekFrom::Start(central + 4))?;
+        file.write_all(&[20, 3, 20, 0])?;
+    }
     Ok(())
 }
 

@@ -24,7 +24,7 @@ pub fn verify(root: &Path, zip: Option<&Path>, binary: Option<&Path>) -> Result<
     };
     standalone(directory, &standalone_python)?;
     println!(
-        "Agensi standalone: demo, four triage routes, evidence, trial and coverage gates passed"
+        "Agensi standalone: demo, triage routes, label dispositions and comparison gates passed"
     );
     let on_path = env::var_os("PATH").and_then(|paths| {
         env::split_paths(&paths)
@@ -112,30 +112,42 @@ fn standalone(directory: &Path, python: &Python<'_>) -> Result<()> {
             && demo["comparison"]["inconclusive"] == true,
         "incomplete demo: {demo}"
     );
+    let stage_coverage = json!({
+        "samples": 4, "matched": 4, "contract_violations": 0, "by_design_samples": 0,
+    });
     let mut report = json!({
         "schema":"plectrum.report.v1", "run_id":"audit", "trial_id":"one",
         "capture_complete":true, "container_truncated":false,
         "capture_health":{"finalized": true, "unattributed_drops":0, "rejected_frames":0,
             "streams":[{"name":"command","produced_count":4,"consumed_count":4,
                         "persisted_count":4,"probe_dropped_count":0,"seq_gaps":[]}]},
-        "coverage":{"streams":{"command":{"samples":4,"matched":4,"contract_violations":0},
-                               "limiter":{"samples":4,"matched":4,"contract_violations":0},
-                               "motor":{"samples":4,"matched":4,"contract_violations":0}}},
+        "coverage":{"streams":{"command":stage_coverage,"limiter":stage_coverage,"motor":stage_coverage}},
         "summary":{"pass":4,"fail":0,"inconclusive":0,"evaluable":4},
         "cycles": (0..4).map(|i| json!({"cycle_id":i.to_string(),"status":"pass",
-            "command":{"status":"pass"}, "feedback":{"motor":{"status":"fail"}},
+            "command":{"status":"pass","tracking":"pass"}, "feedback":{"motor":{"status":"fail"}},
             "grasp_success":null})).collect::<Vec<_>>(),
         "findings":[],
     });
-    for route in [
-        "hardware_vendor_tool",
-        "upstream_request_or_timing",
-        "stage_contract_or_tracking_fault",
-        "evidence_insufficient",
+    for (route, disposition) in [
+        ("hardware_vendor_tool", "accept"),
+        ("upstream_request_or_timing", "relabel_or_trim"),
+        ("stage_contract_or_tracking_fault", "exclude"),
+        ("evidence_insufficient", "exclude"),
     ] {
         match route {
             "upstream_request_or_timing" => {
-                report["coverage"]["streams"]["limiter"]["explained_by_contract"] = json!(true);
+                let limiter = &mut report["coverage"]["streams"]["limiter"];
+                limiter["explained_by_contract"] = json!(true);
+                limiter.as_object_mut().unwrap().remove("by_design_samples");
+                let path = write_json(directory, "report.json", &report)?;
+                let result = python.run(&["audit-report", &path], 0)?;
+                ensure!(
+                    result["triage_route"] == "evidence_insufficient"
+                        && result["label_disposition"] == "quarantine"
+                        && result["contract_explained_stages"] == json!([]),
+                    "unsupported contract explanation accepted: {result}"
+                );
+                report["coverage"]["streams"]["limiter"]["by_design_samples"] = json!(2);
                 report["cycles"][0]["cross_chain"] = json!([{"name":"hand_before_lift",
                     "status":"fail","uncertainty_ns":0,"measured_margin_ms":-50}]);
             }
@@ -155,15 +167,15 @@ fn standalone(directory: &Path, python: &Python<'_>) -> Result<()> {
         let path = write_json(directory, "report.json", &report)?;
         let result = python.run(&["audit-report", &path], 0)?;
         ensure!(
-            result["triage_route"] == route,
-            "expected {route}: {result}"
+            result["triage_route"] == route && result["label_disposition"] == disposition,
+            "expected {route} and {disposition}: {result}"
         );
         if route == "evidence_insufficient" {
             ensure!(
                 result["grasp_outcomes"][0]["grasp_success"].is_null()
                     && result["capture_gaps"]
                         .as_array()
-                        .is_some_and(|gaps| gaps.len() >= 4)
+                        .is_some_and(|gaps| gaps.len() >= 3)
                     && result["evidence_issues"]
                         .as_array()
                         .is_some_and(|issues| issues.len() == 3),
@@ -224,6 +236,22 @@ fn standalone(directory: &Path, python: &Python<'_>) -> Result<()> {
             && result["new_hard_violations"] == experimental["new_hard_violations"],
         "experimental comparison lost evidence: {result}"
     );
+    for field in ["regression", "inconclusive"] {
+        let mut invalid = experimental.clone();
+        invalid.as_object_mut().unwrap().remove(field);
+        let expected = format!("expected boolean {field}");
+        for value in [None, Some(json!(0))] {
+            if let Some(value) = value {
+                invalid[field] = value;
+            }
+            let path = write_json(directory, "invalid-comparison.json", &invalid)?;
+            let error = python.run(&["audit-compare", &path], 2)?;
+            ensure!(
+                error["error"] == expected,
+                "unexpected verdict error: {error}"
+            );
+        }
+    }
     experimental["new_hard_violations"] = json!([]);
     experimental["regression"] = json!(false);
     experimental["coverage_issues"] = json!(["lower cluster-weighted match rate"]);
@@ -326,7 +354,10 @@ fn local_engine(root: &Path, python: &Python<'_>, directory: &Path) -> Result<()
         3,
     )?;
     ensure!(
-        audited["attribution_allowed"] == true && has_timing(&audited["new_hard_violations"]),
+        audited["attribution_allowed"] == true
+            && audited["inconclusive"] == false
+            && audited["regression"] == true
+            && has_timing(&audited["new_hard_violations"]),
         "strict replay evidence did not survive standalone audit: {audited}"
     );
     Ok(())

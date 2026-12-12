@@ -170,7 +170,7 @@ npx skills add 0xLumosx/Plectrum -g -y
 install-skill-from-github.py --repo 0xLumosx/Plectrum --ref main --path skills/plectrum
 ```
 
-Plectrum locates the first evidenced deviation and packages the trace and contract for handoff. Use `dex-retargeting-debug` for retargeting or calibration, `dex-ik-design-debug` for constrained IK, and `impedance-gain-tuning` for loop dynamics. [`0xLumosx/dex-robotics-skills`](https://github.com/0xLumosx/dex-robotics-skills)
+Plectrum locates the first evidenced deviation and packages the trace and contract for handoff. Use `robotics-engineering` for unclear or cross-domain execution contracts, `frame-and-calibration` for frames and calibration, `motion-retargeting` for motion mapping, and `inverse-kinematics` for constrained IK. Use `realtime-control-runtime` for queue or freshness issues, `control-response-tuning` for closed-loop dynamics, and `dataset-recording-audit` for dataset writers and labels. When commands and coordination pass and only physical feedback deviates, start with `actuation-fault-triage` to freeze power, bus and latched fault evidence before handing off to the vendor's diagnostic tool. [`0xLumosx/Luthier`](https://github.com/0xLumosx/Luthier)
 
 Register the built-in zero-dependency `stdio` MCP server (`plectrum_inspect`, `plectrum_diagnose`, `plectrum_compare`) in your AI coding client:
 

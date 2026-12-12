@@ -170,7 +170,7 @@ npx skills add 0xLumosx/Plectrum -g -y
 install-skill-from-github.py --repo 0xLumosx/Plectrum --ref main --path skills/plectrum
 ```
 
-Plectrum 用录制和契约定位首次有证据支持的偏差。定位后，重定向或标定交由 `dex-retargeting-debug`，约束 IK 交由 `dex-ik-design-debug`，环路动态交由 `impedance-gain-tuning`。[`0xLumosx/dex-robotics-skills`](https://github.com/0xLumosx/dex-robotics-skills)
+Plectrum 用录制和契约定位首次有证据支持的偏差。执行契约不明或涉及多个领域时交由 `robotics-engineering`，坐标系与标定交由 `frame-and-calibration`，运动映射交由 `motion-retargeting`，约束 IK 交由 `inverse-kinematics`。队列与数据时效问题交由 `realtime-control-runtime`，闭环响应交由 `control-response-tuning`，数据集写入与标签交由 `dataset-recording-audit`。当命令与协同均合规、仅物理反馈偏离时，先用 `actuation-fault-triage` 冻结供电、总线与故障锁存证据，再交接硬件厂商的诊断工具。[`0xLumosx/Luthier`](https://github.com/0xLumosx/Luthier)
 
 在支持 MCP 的客户端（Claude Code / Codex / Cursor / Antigravity）中接入本地零外部依赖的 `stdio` 服务：
 

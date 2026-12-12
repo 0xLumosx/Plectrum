@@ -45,36 +45,60 @@ fn deterministic_package_passes_the_agensi_verifier() {
 }
 
 #[test]
-fn verifier_rejects_disallowed_archive_entries_and_content() {
+fn verifier_checks_archive_entries_and_content() {
     let directory = tempfile::tempdir().unwrap();
     let clean = directory.path().join("clean.zip");
     checked(&["pack-agensi", "--out", clean.to_str().unwrap()]);
     let mut original = zip::ZipArchive::new(fs::File::open(clean).unwrap()).unwrap();
-    for (replacement, contents, expected) in [
-        ("../escape.md", b"text".as_slice(), "unexpected ZIP entry"),
-        ("/absolute.md", b"text".as_slice(), "unexpected ZIP entry"),
+    for (name, replacement, contents, error) in [
         (
+            "SKILL.md",
+            "../escape.md",
+            b"text".as_slice(),
+            Some("unexpected ZIP entry"),
+        ),
+        (
+            "SKILL.md",
+            "/absolute.md",
+            b"text".as_slice(),
+            Some("unexpected ZIP entry"),
+        ),
+        (
+            "SKILL.md",
             "SKILL.md",
             b"---\nname: ok\n---\n".as_slice(),
-            "nonempty description",
+            Some("nonempty description"),
         ),
-        ("SKILL.md", b"\xff".as_slice(), "invalid UTF-8"),
         (
+            "SKILL.md",
+            "SKILL.md",
+            b"\xff".as_slice(),
+            Some("invalid UTF-8"),
+        ),
+        (
+            "SKILL.md",
             "SKILL.md",
             b"brew install engine".as_slice(),
-            "forbidden content",
+            Some("forbidden content"),
         ),
         (
-            "SKILL.md",
-            b"Call eval (source)".as_slice(),
-            "forbidden content",
+            "scripts/audit_evidence.py",
+            "scripts/audit_evidence.py",
+            b"eval(source)".as_slice(),
+            Some("forbidden content"),
+        ),
+        (
+            "templates/diagnostic-audit-report.md",
+            "templates/diagnostic-audit-report.md",
+            b"Review upstream requests.".as_slice(),
+            None,
         ),
     ] {
-        let path = directory.path().join("removable-invalid.zip");
+        let path = directory.path().join("removable-test.zip");
         let mut altered = ZipWriter::new(fs::File::create(&path).unwrap());
         for index in 0..original.len() {
             let mut entry = original.by_index(index).unwrap();
-            if entry.name() == "SKILL.md" {
+            if entry.name() == name {
                 altered
                     .start_file(replacement, SimpleFileOptions::default())
                     .unwrap();
@@ -88,8 +112,14 @@ fn verifier_rejects_disallowed_archive_entries_and_content() {
         }
         altered.finish().unwrap();
         let output = xtask(&["verify-agensi", "--zip", path.to_str().unwrap()]);
-        assert!(!output.status.success());
-        let error = String::from_utf8_lossy(&output.stderr);
-        assert!(error.contains(expected), "{error}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if let Some(expected) = error {
+            assert!(
+                !output.status.success() && stderr.contains(expected),
+                "{stderr}"
+            );
+        } else {
+            assert!(output.status.success(), "{stderr}");
+        }
     }
 }
