@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plectrum · Offline report</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;padding:clamp(16px,4vw,52px);max-width:1400px;background:#f4f7fa;color:#172c40;font:15px/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;border-bottom:1px solid #cfdbe6;padding-bottom:16px}
+strong{letter-spacing:.16em;color:#00695f;font-size:13px}
+input{border:1px solid #adbbc9;background:white;padding:9px 12px;border-radius:6px;font:inherit;max-width:100%}
+h1{font-size:clamp(23px,4vw,34px);line-height:1.2;margin:28px 0 12px;letter-spacing:-.03em}
+h2,summary{font-size:17px;font-weight:650;margin:24px 0 10px}
+p{margin:8px 0;color:#435971}
+div{overflow:auto;background:white;border:1px solid #dce4eb;border-radius:9px}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:10px 14px;text-align:left;border-bottom:1px solid #e9eef3;min-width:6ch;overflow-wrap:normal}
+th{background:#e7eef4;font-weight:600;color:#365068;white-space:nowrap}
+tr:last-child td{border:0}
+tbody tr:hover{background:#effaf9}
+.good{color:#056755;background:#e5f7ef}.bad{color:#a12437;background:#ffebef}.unknown{color:#865009;background:#fff4da}
+details{margin:14px 0;border-left:3px solid #a4c5ce;padding:1px 0 1px 16px}
+summary{cursor:pointer;color:#00695f;margin:10px 0}
+@media print{input{display:none}body{padding:0;background:white}div{overflow:visible}table{font-size:9px}th,td{padding:3px}}
+</style>
+<script>
+document.addEventListener("input", e => {
+  const q = e.target.value.toLowerCase().trim();
+  for (const row of document.querySelectorAll("tbody tr")) {
+    row.hidden = !row.textContent.toLowerCase().includes(q);
+  }
+});
+</script></head>
+<body><header><strong>PLECTRUM &nbsp; / &nbsp; OFFLINE</strong>
+<input type="search" aria-label="Filter table rows" placeholder="Filter table rows…"></header>

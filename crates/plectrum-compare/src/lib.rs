@@ -1,21 +1,26 @@
-//! Stateless comparisons of two runs. Only strict replay can produce attributed deltas.
+//! Stateless strict replay, experimental trial inference and descriptive comparison.
 mod checks;
 mod input;
 mod render;
+mod stats;
+mod trials;
 
-use anyhow::{Context, Result};
-pub use input::analyze;
+use anyhow::{Context, Result, ensure};
+pub use input::{TrialInput, analyze};
 use plectrum_model::{
     Task,
     report::{Cycle, Report, Verdict},
 };
 use serde::{Deserialize, Serialize};
+pub use stats::{Direction, ShiftVerdict, TrialMetric};
 use std::{collections::BTreeMap, path::Path};
+pub use trials::TrialStats;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tier {
     StrictReplay,
+    ExperimentalTrialComparison,
     DescriptiveComparison,
 }
 
@@ -53,6 +58,12 @@ pub struct Comparison {
     pub incomparability_reasons: Vec<String>,
     pub baseline: RunFacts,
     pub candidate: RunFacts,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub additional_baseline: Vec<RunFacts>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub additional_candidate: Vec<RunFacts>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial_stats: Option<TrialStats>,
     pub pass_rate_delta_pp: Option<f64>,
     pub common_evaluable: usize,
     pub common_pass_rate_delta_pp: Option<f64>,
@@ -141,6 +152,8 @@ impl RunFacts {
     }
 }
 
+pub const DEFAULT_MIN_TRIALS: usize = 3;
+
 pub fn compare(
     baseline: &Path,
     candidate: &Path,
@@ -148,11 +161,41 @@ pub fn compare(
     candidate_config: Option<&Path>,
     fail_on: Option<FailOn>,
 ) -> Result<Comparison> {
-    let a = input::load(baseline, baseline_config).context("baseline")?;
-    let b = input::load(candidate, candidate_config).context("candidate")?;
-    let reasons = checks::incompatible(&a, &b);
-    let strict = reasons.is_empty();
-    let coverage = checks::coverage(&a.report, &b.report);
+    let single = |trace: &Path, config: Option<&Path>| TrialInput {
+        trace: trace.into(),
+        config: config.map(Path::to_owned),
+    };
+    compare_trials(
+        &[single(baseline, baseline_config)],
+        &[single(candidate, candidate_config)],
+        DEFAULT_MIN_TRIALS,
+        fail_on,
+    )
+}
+
+/// Expand each side's manifests and group all recordings by trial ID.
+/// The first recording stays in the original single-run report fields.
+pub fn compare_trials(
+    baseline: &[TrialInput],
+    candidate: &[TrialInput],
+    min_trials: usize,
+    fail_on: Option<FailOn>,
+) -> Result<Comparison> {
+    ensure!(min_trials >= 2, "min_trials must be >= 2");
+    let (a, additional_baseline) = input::load_trials(baseline).context("baseline")?;
+    let (b, additional_candidate) = input::load_trials(candidate).context("candidate")?;
+    let single = additional_baseline.is_empty() && additional_candidate.is_empty();
+    let reasons = if single {
+        checks::incompatible(&a, &b)
+    } else {
+        Vec::new()
+    };
+    let strict = single && reasons.is_empty();
+    let coverage = if single {
+        checks::coverage(&a.report, &b.report)
+    } else {
+        Vec::new()
+    };
     let mut comparison = Comparison {
         schema: "plectrum.compare.v1",
         tier: if strict {
@@ -164,6 +207,9 @@ pub fn compare(
         incomparability_reasons: reasons,
         baseline: a,
         candidate: b,
+        additional_baseline,
+        additional_candidate,
+        trial_stats: None,
         pass_rate_delta_pp: None,
         common_evaluable: 0,
         common_pass_rate_delta_pp: None,
@@ -180,6 +226,8 @@ pub fn compare(
     };
     if strict {
         comparison.pair();
+    } else {
+        comparison.evaluate_trials(min_trials);
     }
     comparison.gate_failed = match fail_on {
         Some(FailOn::Regression) => comparison.inconclusive || comparison.regression == Some(true),
@@ -192,6 +240,19 @@ pub fn compare(
 }
 
 impl Comparison {
+    fn runs(&self) -> [(&'static str, Vec<&RunFacts>); 2] {
+        fn all<'a>(first: &'a RunFacts, rest: &'a [RunFacts]) -> Vec<&'a RunFacts> {
+            std::iter::once(first).chain(rest).collect()
+        }
+        [
+            ("Baseline", all(&self.baseline, &self.additional_baseline)),
+            (
+                "Candidate",
+                all(&self.candidate, &self.additional_candidate),
+            ),
+        ]
+    }
+
     fn pair(&mut self) {
         let (a, b) = (&self.baseline, &self.candidate);
         let (left, right) = (&a.report, &b.report);

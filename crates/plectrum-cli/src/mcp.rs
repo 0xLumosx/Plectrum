@@ -6,14 +6,15 @@ use std::io::{self, BufRead, Read, Write};
 
 fn tools() -> Value {
     let path = json!({"type":"string","minLength":1});
-    let format = json!({"type":"string","enum":["json","md"],"default":"json"});
+    let format = json!({"type":"string","enum":["json","md","html"],"default":"json"});
+    let trials = json!({"type":"array","items":path});
     json!({"tools":[
         {
             "name":"plectrum_inspect",
             "description":"Inspect a local MCAP, CSV or JSONL trace and its capture coverage.",
             "inputSchema":{
                 "type":"object","required":["trace"],"additionalProperties":false,
-                "properties":{"trace":path,"config":path}
+                "properties":{"trace":path,"config":path,"format":format}
             }
         },
         {
@@ -21,16 +22,18 @@ fn tools() -> Value {
             "description":"Diagnose a local trace and report task metrics and deviation evidence.",
             "inputSchema":{
                 "type":"object","required":["trace"],"additionalProperties":false,
-                "properties":{"trace":path,"config":path,"format":format}
+                "properties":{"trace":path,"config":path,"format":format,"foxglove_overlay":path}
             }
         },
         {
             "name":"plectrum_compare",
-            "description":"Compare two local traces and evaluate an optional CI gate.",
+            "description":"Compare local traces or JSON trial manifests and evaluate an optional CI gate.",
             "inputSchema":{
                 "type":"object","required":["baseline","candidate"],"additionalProperties":false,
                 "properties":{
                     "baseline":path,"candidate":path,"baseline_config":path,"candidate_config":path,
+                    "baseline_trial":trials,"candidate_trial":trials,
+                    "min_trials":{"type":"integer","minimum":2,"default":super::default_min_trials()},
                     "fail_on":{"type":"string","enum":["regression","coverage_drop","new_hard_violation","inconclusive"]},
                     "format":format
                 }
@@ -48,19 +51,26 @@ fn call(params: &mut Value) -> Result<(String, bool)> {
     let fields = args
         .as_object_mut()
         .context("expected tool arguments object")?;
-    let format = if name == "plectrum_inspect" {
-        Output::Json
-    } else {
-        fields
-            .remove("format")
-            .map(serde_json::from_value)
-            .transpose()?
-            .unwrap_or(Output::Json)
-    };
+    let format = fields
+        .remove("format")
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or(Output::Json);
     match name.as_str() {
         "plectrum_inspect" | "plectrum_diagnose" => {
+            let overlay: Option<std::path::PathBuf> = if name == "plectrum_diagnose" {
+                fields
+                    .remove("foxglove_overlay")
+                    .map(serde_json::from_value)
+                    .transpose()?
+            } else {
+                None
+            };
             let input: TraceArgs = serde_json::from_value(args)?;
-            Ok((input.run(name == "plectrum_inspect", format)?, false))
+            Ok((
+                input.run(name == "plectrum_inspect", format, overlay.as_deref())?,
+                false,
+            ))
         }
         "plectrum_compare" => {
             let input: CompareArgs = serde_json::from_value(args)?;

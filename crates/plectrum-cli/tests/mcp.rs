@@ -79,6 +79,27 @@ fn stdio_negotiation_all_tools_and_error_recovery() {
             .len(),
         4
     );
+    for tool in tools {
+        assert!(
+            tool["inputSchema"]["properties"]["format"]["enum"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("html"))
+        );
+    }
+    let props = &tools[2]["inputSchema"]["properties"];
+    assert_eq!(props["min_trials"]["minimum"], 2);
+    assert_eq!(props["min_trials"]["default"], 3);
+    for key in ["baseline_trial", "candidate_trial"] {
+        assert_eq!(props[key]["type"], "array");
+    }
+    assert_eq!(
+        tools[1]["inputSchema"]["properties"]["foxglove_overlay"]["type"],
+        "string"
+    );
+    let overlay = std::env::current_exe()
+        .unwrap()
+        .with_file_name(format!("removable-mcp-{}.mcap", std::process::id()));
     let csv = "../plectrum-core/tests/data/trace.csv";
     let cfg = "../plectrum-core/tests/data/run.json";
     for (id, name, arguments) in [
@@ -106,6 +127,21 @@ fn stdio_negotiation_all_tools_and_error_recovery() {
         ),
         (9, "missing_tool", json!({})),
         (10, "plectrum_diagnose", json!({"trace":csv,"format":"md"})),
+        (
+            12,
+            "plectrum_compare",
+            json!({"baseline":csv,"candidate":csv,"baseline_trial":[csv],"candidate_trial":[csv],"min_trials":2,"format":"html","fail_on":"regression"}),
+        ),
+        (
+            13,
+            "plectrum_diagnose",
+            json!({"trace":csv,"foxglove_overlay":overlay,"format":"html"}),
+        ),
+        (
+            14,
+            "plectrum_compare",
+            json!({"baseline":csv,"candidate":csv,"min_trials":1}),
+        ),
     ] {
         let req = json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}});
         writeln!(input, "{req}").unwrap();
@@ -113,7 +149,7 @@ fn stdio_negotiation_all_tools_and_error_recovery() {
         let result = &v["result"];
         assert_eq!(result["content"][0]["type"], "text");
         let text = result["content"][0]["text"].as_str().unwrap();
-        assert_eq!(result["isError"], (7..=9).contains(&id), "{text}");
+        assert_eq!(result["isError"], matches!(id, 7..=9 | 12 | 14), "{text}");
         match id {
             3..=5 => {
                 let report: Value = serde_json::from_str(text).unwrap();
@@ -127,6 +163,20 @@ fn stdio_negotiation_all_tools_and_error_recovery() {
             }
             6 | 10 => assert!(text.starts_with("# Plectrum")),
             7 => assert!(text.contains("open trace")),
+            12 => assert!(
+                text.contains("<table>")
+                    && text.contains("insufficient independent trials")
+                    && text.contains("min_trials=2")
+            ),
+            13 => {
+                assert!(text.contains("<table>"));
+                let bytes = std::fs::read(&overlay).unwrap();
+                assert_eq!(
+                    mcap::Summary::read(&bytes).unwrap().unwrap().channels.len(),
+                    2
+                );
+            }
+            14 => assert!(text.contains("min_trials")),
             _ => assert!(!text.is_empty()),
         }
     }

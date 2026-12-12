@@ -322,3 +322,117 @@ fn mcp_diagnosis_and_regression_gate() {
     }
     assert_comparison(&tool_report(4, true), &expected);
 }
+
+#[test]
+fn foxglove_overlay_preserves_the_trace_and_pairs_events_with_logs() {
+    let input = trace("candidate");
+    let before = fs::read(&input).unwrap();
+    let path = std::env::current_exe().unwrap().with_file_name(format!(
+        "removable-cup-{}.plectrum-overlay.mcap",
+        std::process::id()
+    ));
+    let diagnose = |out: &Path| {
+        cli()
+            .arg("diagnose")
+            .arg(&input)
+            .arg("--foxglove-overlay")
+            .arg(out)
+            .output()
+            .unwrap()
+    };
+    let first = diagnose(&path);
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let report: Value = serde_json::from_slice(&first.stdout).unwrap();
+    let data = fs::read(&path).unwrap();
+    let summary = mcap::Summary::read(&data).unwrap().unwrap();
+    assert_eq!(summary.channels.len(), 2);
+    assert!(
+        summary
+            .chunk_indexes
+            .iter()
+            .all(|chunk| chunk.compression.is_empty())
+    );
+    let mut events = vec![];
+    let mut logs = vec![];
+    let mut span = false;
+    let mut by_design = false;
+    for msg in mcap::MessageStream::new(&data).unwrap() {
+        let msg = msg.unwrap();
+        let schema = msg.channel.schema.as_ref().unwrap();
+        let spec: Value = serde_json::from_slice(&schema.data).unwrap();
+        let value: Value = serde_json::from_slice(&msg.data).unwrap();
+        assert_eq!(msg.channel.message_encoding, "json");
+        assert_eq!(schema.encoding, "jsonschema");
+        assert_eq!(spec["title"], schema.name);
+        for key in spec["required"].as_array().unwrap() {
+            assert!(value.get(key.as_str().unwrap()).is_some());
+        }
+        assert_eq!(msg.log_time, msg.publish_time);
+        assert_eq!(
+            value["timestamp"],
+            json!({"sec":msg.log_time/1_000_000_000,"nsec":msg.log_time%1_000_000_000})
+        );
+        match msg.channel.topic.as_str() {
+            "/plectrum/events" => {
+                assert_eq!(schema.name, "foxglove.Event");
+                assert_eq!(value["timestamp"], value["start_time"]);
+                let metadata: std::collections::BTreeMap<_, _> = value["metadata"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|kv| (kv["key"].as_str().unwrap(), kv["value"].as_str().unwrap()))
+                    .collect();
+                for key in [
+                    "run_id",
+                    "cycle_id",
+                    "stage",
+                    "code",
+                    "frontier",
+                    "explained_by_contract",
+                    "value_origin",
+                    "association_basis",
+                ] {
+                    assert!(metadata.contains_key(key));
+                }
+                assert_eq!(metadata["run_id"], report["run_id"]);
+                if metadata["code"] == "cross_chain_timing_violated" {
+                    assert_eq!(msg.log_time, 250_000_000);
+                    if value["duration"]["nsec"] == 50_000_000 {
+                        assert_eq!(value["end_time"]["nsec"], 300_000_000);
+                        assert!(metadata["detail"].contains("hand_closed_before_arm_lift"));
+                        span = true;
+                    }
+                }
+                if metadata["stage"] == "hand_limiter" {
+                    assert_eq!(metadata["code"], "by_design");
+                    assert_eq!(metadata["explained_by_contract"], "true");
+                    by_design = true;
+                }
+                events.push((msg.sequence, msg.log_time));
+            }
+            "/plectrum/log" => {
+                assert_eq!(schema.name, "foxglove.Log");
+                assert!(value["message"].as_str().unwrap().contains("v2_candidate"));
+                logs.push((msg.sequence, msg.log_time));
+            }
+            other => panic!("unexpected topic {other}"),
+        }
+    }
+    assert!(span && by_design);
+    assert_eq!(
+        events.len(),
+        report["findings"].as_array().unwrap().len() + 2
+    );
+    assert_eq!(events, logs);
+    for output in [&path, &input] {
+        let refused = diagnose(output);
+        assert_eq!(refused.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("refusing overwrite"));
+    }
+    assert_eq!(fs::read(&path).unwrap(), data);
+    assert_eq!(fs::read(&input).unwrap(), before);
+}

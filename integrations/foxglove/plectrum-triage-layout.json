@@ -1,0 +1,21 @@
+{
+  "layout": {
+    "direction": "row",
+    "first": "RosOut!plclogs",
+    "second": "RawMessages!plcevents",
+    "splitPercentage": 58
+  },
+  "configById": {
+    "RosOut!plclogs": {
+      "topicToRender": "/plectrum/log",
+      "minLogLevel": 2
+    },
+    "RawMessages!plcevents": {
+      "topicPath": "/plectrum/events"
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "linkedGlobalVariables": [],
+  "playbackConfig": { "speed": 1 }
+}

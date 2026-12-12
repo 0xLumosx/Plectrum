@@ -12,8 +12,47 @@ use std::{
     collections::BTreeMap,
     fs::{self, File},
     io::{BufReader, Seek},
-    path::Path,
+    path::{Path, PathBuf},
 };
+
+/// One trace or a JSON list of traces. Entry-specific configs override the side default.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrialInput {
+    pub trace: PathBuf,
+    pub config: Option<PathBuf>,
+}
+
+pub(super) fn load_trials(inputs: &[TrialInput]) -> Result<(RunFacts, Vec<RunFacts>)> {
+    #[derive(serde::Deserialize)]
+    struct Manifest {
+        trials: Vec<TrialInput>,
+    }
+    let mut runs = Vec::new();
+    for input in inputs {
+        let default = input.config.as_deref();
+        if input.trace.extension().is_some_and(|ext| ext == "json") {
+            let list: Manifest = serde_json::from_slice(&fs::read(&input.trace)?)
+                .context("invalid trial manifest")?;
+            ensure!(!list.trials.is_empty(), "empty trial manifest");
+            let base = input.trace.parent().unwrap();
+            for (i, entry) in list.trials.into_iter().enumerate() {
+                let config = entry.config.map(|path| base.join(path));
+                runs.push(
+                    load(&base.join(entry.trace), config.as_deref().or(default))
+                        .with_context(|| format!("manifest trial {}", i + 1))?,
+                );
+            }
+        } else {
+            runs.push(load(&input.trace, default)?);
+        }
+    }
+    let mut runs = runs.into_iter();
+    Ok((
+        runs.next().context("at least one trace required")?,
+        runs.collect(),
+    ))
+}
 
 pub fn analyze(trace: &Path, config: Option<&Path>, inspect: bool) -> Result<Report> {
     read(trace, config, inspect, None)

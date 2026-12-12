@@ -12,6 +12,7 @@ plectrum-model.workspace = true
 plectrum-core.workspace = true
 plectrum-recorder.workspace = true
 clap.workspace = true
+mcap = "0.26"
 
 [dev-dependencies]
 roxmltree = "0.21"
