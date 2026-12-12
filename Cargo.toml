@@ -6,6 +6,7 @@ members = [
     "crates/plectrum-kinematics",
     "crates/plectrum-model",
     "crates/plectrum-core",
+    "crates/plectrum-compare",
     "crates/plectrum-cli",
 ]
 resolver = "3"
@@ -18,10 +19,11 @@ edition = "2024"
 plectrum-wire = { path = "crates/plectrum-wire" }
 plectrum-probe = { path = "crates/plectrum-probe" }
 plectrum-recorder = { path = "crates/plectrum-recorder" }
+plectrum-kinematics = { path = "crates/plectrum-kinematics" }
 plectrum-model = { path = "crates/plectrum-model" }
 plectrum-core = { path = "crates/plectrum-core" }
+plectrum-compare = { path = "crates/plectrum-compare" }
 anyhow = "1"
-clap = { version = "4", features = ["derive"] }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
