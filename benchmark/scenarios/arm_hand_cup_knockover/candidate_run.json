@@ -1,0 +1,137 @@
+{
+  "run_id": "v2_candidate",
+  "trial_id": "cup_knockover_01",
+  "task": "tracking",
+  "streams": [
+    {
+      "stream_id": 1,
+      "name": "target",
+      "role": "stage",
+      "payload_kind": "scalar_f64",
+      "unit": "rad",
+      "frame": "base_link",
+      "clock_domain_id": 0,
+      "clock_domain": "fixture_monotonic",
+      "upstream": []
+    },
+    {
+      "stream_id": 2,
+      "name": "hand_policy",
+      "role": "stage",
+      "payload_kind": "scalar_f64",
+      "unit": "rad",
+      "frame": "hand_base",
+      "clock_domain_id": 0,
+      "clock_domain": "fixture_monotonic",
+      "upstream": [
+        1
+      ]
+    },
+    {
+      "stream_id": 3,
+      "name": "hand_limiter",
+      "role": "stage",
+      "payload_kind": "scalar_f64",
+      "unit": "rad",
+      "frame": "hand_base",
+      "clock_domain_id": 0,
+      "clock_domain": "fixture_monotonic",
+      "upstream": [
+        2
+      ],
+      "joint_names": [
+        "finger_left_joint"
+      ],
+      "contract": {
+        "r_max": [
+          2.0
+        ],
+        "bounds": [
+          [
+            0.0,
+            0.6
+          ]
+        ],
+        "tol": 0.0001,
+        "max_lag_ns": null
+      }
+    },
+    {
+      "stream_id": 4,
+      "name": "command",
+      "role": "stage",
+      "payload_kind": "scalar_f64",
+      "unit": "rad",
+      "frame": "hand_base",
+      "clock_domain_id": 0,
+      "clock_domain": "fixture_monotonic",
+      "upstream": [
+        3
+      ]
+    },
+    {
+      "stream_id": 5,
+      "name": "arm_planner",
+      "role": "stage",
+      "payload_kind": "scalar_f64",
+      "unit": "rad",
+      "frame": "base_link",
+      "clock_domain_id": 0,
+      "clock_domain": "fixture_monotonic",
+      "upstream": [
+        1
+      ]
+    },
+    {
+      "stream_id": 6,
+      "name": "arm_command",
+      "role": "stage",
+      "payload_kind": "scalar_f64",
+      "unit": "rad",
+      "frame": "base_link",
+      "clock_domain_id": 0,
+      "clock_domain": "fixture_monotonic",
+      "upstream": [
+        5
+      ]
+    }
+  ],
+  "clocks": [
+    {
+      "clock_domain_id": 0,
+      "clock_domain": "fixture_monotonic",
+      "ref_domain": "fixture_monotonic",
+      "offset_ns": 0,
+      "uncertainty_ns": 0,
+      "t_sample_ns": 0
+    }
+  ],
+  "sample_period_ms": 20,
+  "criteria": {
+    "tracking_max": 0.4
+  },
+  "provenance": {
+    "source_id": "synthetic_cup_knockover",
+    "initial_state_id": "open_and_lowered",
+    "model_id": "hand_arm_v1",
+    "fixed_config_id": "cup_knockover_v1",
+    "variant": "v2_candidate"
+  },
+  "urdf_xml": "<?xml version=\"1.0\"?>\n<robot name=\"arm_hand_cup_knockover\">\n  <link name=\"base_link\"/>\n  <link name=\"arm_link\"/>\n  <link name=\"hand_base\"/>\n  <link name=\"finger_left\"/>\n  <link name=\"finger_right\"/>\n  <link name=\"finger_left_tip\"/>\n  <link name=\"finger_right_tip\"/>\n\n  <joint name=\"arm_lift_joint\" type=\"revolute\">\n    <parent link=\"base_link\"/>\n    <child link=\"arm_link\"/>\n    <axis xyz=\"0 -1 0\"/>\n    <limit lower=\"0.0\" upper=\"0.3\" effort=\"100.0\" velocity=\"2.0\"/>\n  </joint>\n  <joint name=\"hand_mount\" type=\"fixed\">\n    <parent link=\"arm_link\"/>\n    <child link=\"hand_base\"/>\n    <origin xyz=\"0.2 0 0\"/>\n  </joint>\n  <joint name=\"finger_left_joint\" type=\"revolute\">\n    <parent link=\"hand_base\"/>\n    <child link=\"finger_left\"/>\n    <origin xyz=\"0 0.04 0\"/>\n    <axis xyz=\"1 0 0\"/>\n    <limit lower=\"0.0\" upper=\"0.6\" effort=\"10.0\" velocity=\"2.0\"/>\n  </joint>\n  <joint name=\"finger_right_joint\" type=\"revolute\">\n    <parent link=\"hand_base\"/>\n    <child link=\"finger_right\"/>\n    <origin xyz=\"0 -0.04 0\"/>\n    <axis xyz=\"-1 0 0\"/>\n    <limit lower=\"0.0\" upper=\"0.6\" effort=\"10.0\" velocity=\"2.0\"/>\n    <mimic joint=\"finger_left_joint\" multiplier=\"1.0\" offset=\"0.0\"/>\n  </joint>\n  <joint name=\"finger_left_tip_fixed\" type=\"fixed\">\n    <parent link=\"finger_left\"/>\n    <child link=\"finger_left_tip\"/>\n    <origin xyz=\"0 0 0.08\"/>\n  </joint>\n  <joint name=\"finger_right_tip_fixed\" type=\"fixed\">\n    <parent link=\"finger_right\"/>\n    <child link=\"finger_right_tip\"/>\n    <origin xyz=\"0 0 0.08\"/>\n  </joint>\n</robot>\n",
+  "use_urdf_limits": true,
+  "contact_mode": "free",
+  "cross_chain_rules": [
+    {
+      "name": "hand_closed_before_arm_lift",
+      "first_stream": "command",
+      "first_channel": 0,
+      "first_threshold": 0.4,
+      "first_dir": "at_least",
+      "second_stream": "arm_command",
+      "second_channel": 0,
+      "second_threshold": 0.05,
+      "second_dir": "at_least",
+      "min_margin_ns": 10000000
+    }
+  ]
+}

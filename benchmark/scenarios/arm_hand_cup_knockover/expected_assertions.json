@@ -1,0 +1,49 @@
+{
+  "rule": "hand_closed_before_arm_lift",
+  "min_margin_ns": 10000000,
+  "baseline": {
+    "run_id": "v1_baseline",
+    "status": "pass",
+    "summary": {"pass": 1, "fail": 0},
+    "policy_first_request_ns": 30000000,
+    "hand_first_closed_ns": 230000000,
+    "arm_first_lift_ns": 250000000,
+    "observed_lead_ns": 20000000,
+    "required_finding_codes": [],
+    "forbidden_finding_codes": ["cross_chain_timing_violated"]
+  },
+  "candidate": {
+    "run_id": "v2_candidate",
+    "status": "fail",
+    "summary": {"fail": 1},
+    "policy_first_request_ns": 100000000,
+    "hand_first_closed_ns": 300000000,
+    "arm_first_lift_ns": 250000000,
+    "observed_lead_ns": -50000000,
+    "required_finding_codes": ["cross_chain_timing_violated"],
+    "forbidden_finding_codes": []
+  },
+  "both_runs": {
+    "hand_limiter": {
+      "rate_max_rad_per_s": 2.0,
+      "explained_by_contract": true,
+      "min_by_design_samples": 1,
+      "violation_count": 0
+    },
+    "forbidden_finding_codes": [
+      "contract_overspeed",
+      "contract_out_of_bounds",
+      "contract_unexplained_deviation"
+    ],
+    "forbidden_fault_sources": ["hand_limiter", "arm_planner", "hardware"]
+  },
+  "compare": {
+    "schema": "plectrum.compare.v1",
+    "tier": "strict_replay",
+    "attribution_allowed": true,
+    "coverage_degraded": false,
+    "status_transition": ["pass", "fail"],
+    "fail_on": "regression",
+    "exit_code": 3
+  }
+}
