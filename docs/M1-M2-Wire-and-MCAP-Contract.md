@@ -22,10 +22,10 @@
 | `16..20` | `u32` | `lane_count` | SPSC 车道总数 $L \ge 1$ |
 | `20..24` | `u32` | `slot_bytes` | 单槽总字节数（必须为 8 的倍数且 $\ge 128$，默认推荐 `256` / `512` / `1024`） |
 | `24..28` | `u32` | `slot_count` | 每条车道的槽位数 $N = 2^k$（2 的幂，如 `1024` / `4096`） |
-| `28..32` | `u32` | `max_streams` | 静态注册表最大流槽数（固定 `32`） |
+| `28..32` | `u32` | `max_streams` | 静态注册表最大流槽数（固定 `31`） |
 | `32..40` | `u64` | `session_epoch` | 会话唯一代次 / 启动纳秒戳 |
 | `40..48` | `u64` | `sidecar_heartbeat_ns` | Sidecar 周期原子更新心跳（普通 `u64` 存储，原子读写） |
-| `48..56` | `u64` | `registered_stream_count` | 已注册 Stream 数（原子 Release 发布，最大 `32`） |
+| `48..56` | `u64` | `registered_stream_count` | 已注册 Stream 数（原子 Release 发布，最大 `31`） |
 | `56..128` | `[u8; 72]` | `reserved_hdr` | 置零保留 |
 | `128..4096` | `[StreamRegEntry; 31]` | `streams` | 最多 **31** 条静态 Stream 描述符（每条固定 **128 B**，`31 * 128 = 3968 B`，`128 + 3968 = 4096 B`；故 `max_streams = 31`） |
 
@@ -99,6 +99,8 @@
        "schema": "plectrum.capture_health.v1",
        "session_epoch": 1,
        "finalized": true,
+       "unattributed_drops": 0,
+       "rejected_frames": 0,
        "streams": [
          {
            "stream_id": 1,
@@ -110,12 +112,12 @@
            "probe_dropped_count": 0,
            "consumed_count": 1000,
            "persisted_count": 1000,
-           "seq_gaps": []
+           "seq_gaps": [[101, 101]]
          }
        ]
      }
      ```
-     *完整性判定规则*：若 MCAP 缺失 `finalized == true` 的 `/plectrum/capture_health` 封尾记录（例如 Sidecar 在落盘中途崩溃），或 `persisted_count < produced_count`，或存在 `seq_gaps`，`plectrum inspect` 与 `diagnose` 必须如实报告 `capture_complete = false` 并将受影响尾部窗口降级为 `inconclusive`。
+     *完整性判定规则*：`seq_gaps` 为闭区间二维数组 `[[first_missing, last_missing], ...]`（无缺口时为 `[]`）。若 MCAP 缺失 `finalized == true` 的 `/plectrum/capture_health` 封尾记录（例如 Sidecar 在落盘中途崩溃），或 `unattributed_drops > 0` / `rejected_frames > 0`，或 `persisted_count < produced_count`，或存在 `seq_gaps`，`plectrum inspect` 与 `diagnose` 必须如实报告 `capture_complete = false` 并将受影响窗口降级为 `inconclusive`。
 
 ### 3.2 `plectrum.obs.v1` 消息二进制载荷格式
 固定 **56 字节小端头** + `parent_count × 16` 字节父引用 + `payload_len` 字节数值载荷：
