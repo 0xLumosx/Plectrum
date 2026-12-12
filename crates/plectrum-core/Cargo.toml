@@ -1,0 +1,12 @@
+[package]
+name = "plectrum-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+plectrum-model.workspace = true
+
+[dev-dependencies]
+mcap = "0.26"
