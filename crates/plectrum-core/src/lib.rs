@@ -547,6 +547,7 @@ pub fn analyze_mcap(
 ) -> Result<Report> {
     let mut engine = None;
     let mut config = override_run;
+    let mut legacy_shared_clock = false;
     let mut raw = BTreeMap::<u32, Lane>::new();
     let manifest = capture::read_mcap(input, |info, o| {
         if inspect
@@ -593,6 +594,30 @@ pub fn analyze_mcap(
                         .context("invalid /plectrum/run_config, supply --config")?
                 }
             };
+            // The legacy adapter synthesizes this single identity clock. Use
+            // the capture's name for the same clock when its sync is also an identity.
+            if let [c] = run.clocks.as_mut_slice() {
+                legacy_shared_clock = c.clock_domain_id == 0
+                    && c.clock_domain == legacy::SHARED_MONOTONIC
+                    && c.ref_domain == c.clock_domain
+                    && c.offset_ns == 0
+                    && c.uncertainty_ns == 0
+                    && run
+                        .streams
+                        .iter()
+                        .all(|s| s.clock_domain_id == 0 && s.clock_domain == c.clock_domain);
+                if legacy_shared_clock
+                    && let Some(sync) = info.clock_sync.get(&0)
+                    && sync.ref_domain == sync.clock_domain
+                    && sync.offset_ns == 0
+                    && sync.uncertainty_ns == 0
+                {
+                    c.clock_domain.clone_from(&sync.clock_domain);
+                    for s in &mut run.streams {
+                        s.clock_domain.clone_from(&sync.clock_domain);
+                    }
+                }
+            }
             for c in &mut run.clocks {
                 if let Some(sync) = info.clock_sync.get(&c.clock_domain_id) {
                     ensure!(
@@ -624,6 +649,20 @@ pub fn analyze_mcap(
         e.push(o)
     })?;
     if let Some(e) = engine {
+        // Clock records may arrive after observations when probes register lazily.
+        ensure!(
+            !legacy_shared_clock || manifest.clock_sync.keys().all(|&id| id == 0),
+            "clock_sync domain mismatch: expected a single shared clock domain"
+        );
+        for c in &e.run.clocks {
+            ensure!(
+                manifest
+                    .clock_sync
+                    .get(&c.clock_domain_id)
+                    .is_none_or(|sync| { sync.clock_domain == c.clock_domain }),
+                "clock_sync domain mismatch"
+            );
+        }
         return e.finish(Some(manifest));
     }
     ensure!(

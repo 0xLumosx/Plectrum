@@ -1,5 +1,4 @@
-//! End-to-end fixtures are synthetic. Retain removable-m2-* files in build/
-//! for inspection. POSIX names are unlinked on every session's exit.
+//! Synthetic capture fixtures use removable-m2-* files in build/.
 use plectrum_probe::{EmitError, Probe};
 use plectrum_recorder::Recorder;
 use plectrum_wire::*;
@@ -55,6 +54,18 @@ fn stream(id: u32) -> StreamRegEntry {
 struct Case {
     name: String,
     path: PathBuf,
+}
+
+impl Drop for Case {
+    fn drop(&mut self) {
+        for path in [&self.path, &self.path.with_extension("json")] {
+            match std::fs::remove_file(path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => eprintln!("remove {}: {e}", path.display()),
+            }
+        }
+    }
 }
 
 impl Case {
@@ -149,6 +160,7 @@ impl Case {
                         (sync.clock_domain_id, sync.offset_ns, sync.uncertainty_ns),
                         (0, 0, 0)
                     );
+                    assert!(!clock_seen, "clock domain was written more than once");
                     assert_eq!(sync.clock_domain, "host_monotonic");
                     assert_eq!(sync.ref_domain, sync.clock_domain);
                     assert!(sync.t_sample_ns > 0);
@@ -181,7 +193,10 @@ fn complete(h: &CaptureHealth, counts: &[u64]) {
     assert_eq!((h.unattributed_drops, h.rejected_frames), (0, 0));
     assert_eq!(h.streams.len(), counts.len());
     for (s, &n) in h.streams.iter().zip(counts) {
-        assert_eq!((s.produced_first_seq, s.produced_last_seq), (0, n - 1));
+        assert_eq!(
+            (s.produced_first_seq, s.produced_last_seq),
+            (Some(0), Some(n - 1))
+        );
         assert_eq!(
             (s.produced_count, s.consumed_count, s.persisted_count),
             (n, n, n)
@@ -189,6 +204,50 @@ fn complete(h: &CaptureHealth, counts: &[u64]) {
         assert_eq!(s.probe_dropped_count, 0);
         assert!(s.seq_gaps.is_empty());
     }
+}
+
+#[test]
+fn clock_sync_follows_registered_domains() {
+    let case = Case::new();
+    let mut rec = case.recorder(1, 8);
+    let probe = case.probe();
+    for (id, domain, name) in [
+        (1, 7, "custom_monotonic"),
+        (2, 7, "custom_monotonic"),
+        (3, 0, "shared_monotonic"),
+    ] {
+        let mut descriptor = stream(id);
+        descriptor.clock_domain_id = domain;
+        descriptor.clock_domain = c_string(name).unwrap();
+        probe.register(descriptor).unwrap();
+        rec.poll().unwrap();
+    }
+    rec.finish().unwrap();
+    let clocks = |case: &Case| {
+        let bytes = std::fs::read(&case.path).unwrap();
+        mcap::MessageStream::new(&bytes)
+            .unwrap()
+            .map(|m| m.unwrap())
+            .filter(|m| m.channel.topic == "/plectrum/clock_sync")
+            .map(|m| {
+                let sync: ClockSync = serde_json::from_slice(&m.data).unwrap();
+                assert_eq!(sync.ref_domain, sync.clock_domain);
+                assert_eq!((sync.offset_ns, sync.uncertainty_ns), (0, 0));
+                assert!(sync.t_sample_ns > 0);
+                (sync.clock_domain_id, sync.clock_domain)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        clocks(&case),
+        [
+            (7, "custom_monotonic".into()),
+            (0, "shared_monotonic".into())
+        ]
+    );
+    let empty = Case::new();
+    assert!(empty.recorder(1, 8).finish().unwrap().complete());
+    assert!(clocks(&empty).is_empty());
 }
 
 fn value(o: &Observation) -> f64 {
@@ -363,7 +422,7 @@ fn drop_newest_internal_and_trailing_gaps() {
             s.consumed_count,
             s.persisted_count
         ),
-        (100064, 100063, 100048, 16, 16)
+        (100064, Some(100063), 100048, 16, 16)
     );
     assert_eq!(h.unattributed_drops, 0);
     println!("overload: {s:?}");

@@ -105,6 +105,13 @@ fn health_v1_defaults_and_each_loss_condition() {
         );
     }
     assert!(serde_json::from_str::<CaptureHealth>(&json.replace("[]", "[[1,2,3]]")).is_err());
+    let legacy: CaptureHealth = serde_json::from_str(&json.replace(
+        "0,\"produced_last_seq\":99",
+        "null,\"produced_last_seq\":null",
+    ))
+    .unwrap();
+    assert_eq!(legacy.streams[0].produced_first_seq, None);
+    assert_eq!(legacy.streams[0].produced_last_seq, None);
     assert!(!Manifest::default().capture_complete());
 }
 

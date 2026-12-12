@@ -5,6 +5,7 @@ pub mod report;
 pub mod wire;
 
 use anyhow::{Result, ensure};
+pub use plectrum_wire::{ClockSync as ClockDomain, ParentRef};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -22,10 +23,10 @@ pub enum Role {
 #[serde(rename_all = "snake_case")]
 #[repr(u16)]
 pub enum PayloadKind {
-    ScalarF64 = 1,
-    TipsXyzMm,
-    F64Vector,
-    JointStateF64,
+    ScalarF64 = plectrum_wire::SCALAR_F64,
+    TipsXyzMm = plectrum_wire::TIPS_XYZ_MM,
+    F64Vector = plectrum_wire::F64_VECTOR,
+    JointStateF64 = plectrum_wire::JOINT_STATE_F64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -82,13 +83,6 @@ pub enum Phase {
     Release,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct ParentRef {
-    pub stream_id: u32,
-    pub epoch: u32,
-    pub seq: u64,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Observation {
     pub id: ParentRef,
@@ -115,17 +109,6 @@ impl Observation {
                 _ => 0,
             }
     }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ClockDomain {
-    pub clock_domain_id: u32,
-    pub clock_domain: String,
-    pub ref_domain: String,
-    pub offset_ns: i64,
-    pub uncertainty_ns: u64,
-    #[serde(default)]
-    pub t_sample_ns: i64,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]

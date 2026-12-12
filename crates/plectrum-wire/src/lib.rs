@@ -77,6 +77,7 @@ impl ObsHeader {
     fn valid(&self, parents: usize, payload: &[u8]) -> bool {
         self.magic_ver == OBS_MAGIC
             && self.stream_id != 0
+            && self.flags & !u16::from(FLAG_PARENT_OVERFLOW) == 0
             && self.phase_hint <= 4
             && self.t_source_ns >= 0
             && self.t_emit_ns >= -1
@@ -93,7 +94,7 @@ impl ObsHeader {
         payload: &[u8],
         out: &mut Vec<u8>,
     ) -> Result<(), &'static str> {
-        if !self.valid(parents.len(), payload) {
+        if !self.valid(parents.len(), payload) || parents.iter().any(|p| p.stream_id == 0) {
             return Err("invalid observation");
         }
         out.clear();
@@ -121,11 +122,14 @@ impl<'a> Observation<'a> {
             return None;
         }
         let parents = data[OBS_HEADER_BYTES..tail]
-            .as_chunks::<16>()
+            .as_chunks::<{ size_of::<ParentRef>() }>()
             .0
             .iter()
             .map(|p| bytemuck::pod_read_unaligned(p))
-            .collect();
+            .collect::<Vec<ParentRef>>();
+        if parents.iter().any(|p| p.stream_id == 0) {
+            return None;
+        }
         Some(Self {
             header,
             parents,
@@ -144,6 +148,7 @@ pub struct ClockSync {
     pub ref_domain: String,
     pub offset_ns: i64,
     pub uncertainty_ns: u64,
+    #[serde(default)]
     pub t_sample_ns: i64,
 }
 
@@ -159,13 +164,39 @@ pub struct CaptureHealth {
     pub streams: Vec<StreamHealth>,
 }
 
+impl CaptureHealth {
+    pub fn complete(&self) -> bool {
+        self.finalized
+            && self.unattributed_drops == 0
+            && self.rejected_frames == 0
+            && self.streams.iter().all(|s| {
+                s.probe_dropped_count == 0
+                    && s.persisted_count == s.produced_count
+                    && s.seq_gaps.is_empty()
+            })
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.schema != HEALTH_SCHEMA {
+            return Err("invalid capture_health schema".into());
+        }
+        for s in &self.streams {
+            if s.seq_gaps.iter().any(|[lo, hi]| lo > hi) {
+                return Err(format!("invalid seq_gaps for {}", s.name));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StreamHealth {
     pub stream_id: u32,
     pub name: String,
     pub epoch: u32,
-    pub produced_first_seq: u64,
-    pub produced_last_seq: u64,
+    // M1 also accepted absent endpoints. The recorder supplies both for observed streams.
+    pub produced_first_seq: Option<u64>,
+    pub produced_last_seq: Option<u64>,
     pub produced_count: u64,
     pub probe_dropped_count: u64,
     pub consumed_count: u64,

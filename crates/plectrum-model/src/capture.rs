@@ -1,71 +1,22 @@
-use crate::{ClockDomain, Observation, Run, Stream, wire};
+use crate::{Observation, Run, Stream, wire};
 use anyhow::{Context, Result, bail, ensure};
 use mcap::{Channel, McapError, io::MessageReader, records::MessageHeader};
-use serde::{Deserialize, Serialize};
+use plectrum_wire::{
+    CLOCK_SCHEMA, CONFIG_SCHEMA, ClockSync, HEALTH_SCHEMA, OBS_ENCODING, OBS_SCHEMA,
+    OBS_SCHEMA_ENCODING,
+};
+pub use plectrum_wire::{CaptureHealth, StreamHealth, StreamHealth as HealthStream};
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
     io::{Read, Seek, Write},
 };
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct HealthStream {
-    pub stream_id: u32,
-    pub name: String,
-    pub epoch: u32,
-    pub produced_first_seq: Option<u64>,
-    pub produced_last_seq: Option<u64>,
-    pub produced_count: u64,
-    pub probe_dropped_count: u64,
-    pub consumed_count: u64,
-    pub persisted_count: u64,
-    pub seq_gaps: Vec<[u64; 2]>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct CaptureHealth {
-    pub schema: String,
-    pub session_epoch: u64,
-    pub finalized: bool,
-    #[serde(default)]
-    pub unattributed_drops: u64,
-    #[serde(default)]
-    pub rejected_frames: u64,
-    pub streams: Vec<HealthStream>,
-}
-
-impl CaptureHealth {
-    pub fn complete(&self) -> bool {
-        self.finalized
-            && self.unattributed_drops == 0
-            && self.rejected_frames == 0
-            && self.streams.iter().all(|s| {
-                s.probe_dropped_count == 0
-                    && s.persisted_count == s.produced_count
-                    && s.seq_gaps.is_empty()
-            })
-    }
-    fn validate(&self) -> Result<()> {
-        ensure!(
-            self.schema == "plectrum.capture_health.v1",
-            "invalid capture_health schema"
-        );
-        for s in &self.streams {
-            ensure!(
-                s.seq_gaps.iter().all(|[lo, hi]| lo <= hi),
-                "invalid seq_gaps for {}",
-                s.name
-            );
-        }
-        Ok(())
-    }
-}
-
 #[derive(Default, Debug)]
 pub struct Manifest {
     pub run_config: Option<Value>,
     pub streams: BTreeMap<u32, Stream>,
-    pub clock_sync: BTreeMap<u32, ClockDomain>,
+    pub clock_sync: BTreeMap<u32, ClockSync>,
     pub health: Option<CaptureHealth>,
     pub messages: usize,
     pub truncated: bool,
@@ -78,9 +29,6 @@ impl Manifest {
 }
 
 const PREFIX: &str = "/plectrum/stream/";
-const OBS_ENCODING: &str = "plectrum.obs.v1";
-const OBS_SCHEMA: &str = "plectrum.observation.v1";
-const BINARY: &str = "plectrum.binary.v1";
 
 fn metadata(s: &Stream) -> BTreeMap<String, String> {
     let fields = serde_json::to_value(s).unwrap();
@@ -111,7 +59,7 @@ fn stream_channel(ch: &Channel) -> Result<Stream> {
             && ch
                 .schema
                 .as_ref()
-                .is_some_and(|s| s.name == OBS_SCHEMA && s.encoding == BINARY),
+                .is_some_and(|s| s.name == OBS_SCHEMA && s.encoding == OBS_SCHEMA_ENCODING),
         "invalid observation channel schema"
     );
     let field = |k: &str| {
@@ -199,27 +147,34 @@ pub fn read_mcap(
         let Some(name) = ch.topic.strip_prefix("/plectrum/") else {
             continue;
         };
+        let schema = match name {
+            "run_config" => CONFIG_SCHEMA,
+            "clock_sync" => CLOCK_SCHEMA,
+            "capture_health" => HEALTH_SCHEMA,
+            _ => bail!("unknown control channel {name}"),
+        };
         ensure!(
             ch.message_encoding == "json"
-                && ch.schema.as_ref().is_some_and(
-                    |s| s.encoding == "jsonschema" && s.name == format!("plectrum.{name}.v1")
-                ),
+                && ch
+                    .schema
+                    .as_ref()
+                    .is_some_and(|s| s.encoding == "jsonschema" && s.name == schema),
             "invalid {name} schema"
         );
         match name {
             "run_config" => info.run_config = Some(serde_json::from_slice(&msg.data)?),
             "clock_sync" => {
-                let c: ClockDomain = serde_json::from_slice(&msg.data)?;
+                let c: ClockSync = serde_json::from_slice(&msg.data)?;
                 info.clock_sync.insert(c.clock_domain_id, c);
             }
             "capture_health" => {
                 let h: CaptureHealth = serde_json::from_slice(&msg.data)?;
-                h.validate()?;
+                h.validate().map_err(anyhow::Error::msg)?;
                 if h.finalized || !info.health.as_ref().is_some_and(|v| v.finalized) {
                     info.health = Some(h)
                 }
             }
-            _ => bail!("unknown control channel {name}"),
+            _ => unreachable!(),
         }
     }
     Ok(info)
@@ -232,7 +187,7 @@ pub fn write_mcap<W: Write + Seek>(
     health: Option<&CaptureHealth>,
 ) -> Result<()> {
     let mut writer = mcap::Writer::new(out)?;
-    let schema = writer.add_schema(OBS_SCHEMA, BINARY, b"")?;
+    let schema = writer.add_schema(OBS_SCHEMA, OBS_SCHEMA_ENCODING, b"")?;
     let mut channels = BTreeMap::new();
     for s in &run.streams {
         let id = writer.add_channel(
@@ -243,12 +198,8 @@ pub fn write_mcap<W: Write + Seek>(
         )?;
         channels.insert(s.stream_id, (id, s.payload_kind));
     }
-    let mut control = |name: &str| -> Result<u16> {
-        let schema = writer.add_schema(
-            &format!("plectrum.{name}.v1"),
-            "jsonschema",
-            br#"{"type":"object"}"#,
-        )?;
+    let mut control = |name: &str, schema: &str| -> Result<u16> {
+        let schema = writer.add_schema(schema, "jsonschema", br#"{"type":"object"}"#)?;
         Ok(writer.add_channel(
             schema,
             &format!("/plectrum/{name}"),
@@ -256,9 +207,9 @@ pub fn write_mcap<W: Write + Seek>(
             &BTreeMap::new(),
         )?)
     };
-    let config = control("run_config")?;
-    let sync = control("clock_sync")?;
-    let health_channel = control("capture_health")?;
+    let config = control("run_config", CONFIG_SCHEMA)?;
+    let sync = control("clock_sync", CLOCK_SCHEMA)?;
+    let health_channel = control("capture_health", HEALTH_SCHEMA)?;
     let header = |channel_id, sequence, t| MessageHeader {
         channel_id,
         sequence,
@@ -290,7 +241,7 @@ pub fn write_mcap<W: Write + Seek>(
         )?;
     }
     if let Some(h) = health {
-        h.validate()?;
+        h.validate().map_err(anyhow::Error::msg)?;
         writer.write_to_known_channel(&header(health_channel, 0, last), &serde_json::to_vec(h)?)?;
     }
     writer.finish()?;

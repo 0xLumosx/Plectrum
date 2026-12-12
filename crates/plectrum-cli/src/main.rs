@@ -17,7 +17,7 @@ use std::{
 #[command(
     name = "plectrum",
     version,
-    about = "Inspect recordings and diagnose tracking deviations"
+    about = "Record and inspect traces and diagnose tracking deviations"
 )]
 struct Args {
     #[command(subcommand)]
@@ -39,6 +39,8 @@ enum Action {
         #[arg(long)]
         config: Option<PathBuf>,
     },
+    /// Record POSIX SHM to --out. Stop producers, then send SIGINT or SIGTERM to finalize.
+    Record(plectrum_recorder::RecordArgs),
     Demo,
 }
 #[derive(Clone, Copy, ValueEnum)]
@@ -82,19 +84,13 @@ fn load(trace: &Path, config: Option<&Path>, inspect: bool) -> Result<Report> {
     Ok(report)
 }
 
-fn analyze(action: Action) -> Result<Report> {
-    match action {
-        Action::Inspect { trace, config } => load(&trace, config.as_deref(), true),
-        Action::Diagnose { trace, config } => load(&trace, config.as_deref(), false),
-        Action::Demo => {
-            let (run, frames) = demo();
-            let mut engine = Engine::new(run, Limits::default(), false)?;
-            for o in frames {
-                engine.push(o)?;
-            }
-            engine.finish(None)
-        }
+fn run_demo() -> Result<Report> {
+    let (run, frames) = demo();
+    let mut engine = Engine::new(run, Limits::default(), false)?;
+    for o in frames {
+        engine.push(o)?;
     }
+    engine.finish(None)
 }
 
 fn render(report: Report, format: Output, path: Option<PathBuf>) -> Result<()> {
@@ -114,7 +110,25 @@ fn render(report: Report, format: Output, path: Option<PathBuf>) -> Result<()> {
 }
 fn main() -> ExitCode {
     let args = Args::parse();
-    let report = match analyze(args.action) {
+    let result = match args.action {
+        Action::Inspect { trace, config } => load(&trace, config.as_deref(), true),
+        Action::Diagnose { trace, config } => load(&trace, config.as_deref(), false),
+        Action::Demo => run_demo(),
+        Action::Record(record) => {
+            let Some(out) = args.out else {
+                eprintln!("plectrum record: --out is required");
+                return ExitCode::from(2);
+            };
+            return match record.run_until_signal(&out) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("plectrum record: {e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+    };
+    let report = match result {
         Ok(r) => r,
         Err(e) => {
             eprintln!("plectrum: {e:#}");

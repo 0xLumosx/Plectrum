@@ -41,6 +41,7 @@ fn success_even_when_task_fails_and_deterministic_output() {
 #[test]
 fn invalid_args_invalid_data_io_and_no_clobber() {
     run(&["diagnose"], 2);
+    run(&["record", "--shm", "/plectrum_missing_out"], 2);
     run(&["demo", "--format", "bad"], 2);
     run(
         &[

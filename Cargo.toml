@@ -20,6 +20,7 @@ plectrum-recorder = { path = "crates/plectrum-recorder" }
 plectrum-model = { path = "crates/plectrum-model" }
 plectrum-core = { path = "crates/plectrum-core" }
 anyhow = "1"
+clap = { version = "4", features = ["derive"] }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }

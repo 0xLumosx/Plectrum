@@ -1,6 +1,7 @@
 //! The shared ABI contains only integers and byte arrays. Never map a Rust
 //! reference to a shared header. Load counters atomically and snapshot fields.
 use bytemuck::{Pod, Zeroable};
+use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 8] = *b"PLCTRM01";
 pub const ABI_MAJOR: u16 = 1;
@@ -94,7 +95,21 @@ pub struct LaneHeader {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Pod, Zeroable)]
+#[derive(
+    Clone,
+    Copy,
+    Default,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    Pod,
+    Zeroable,
+)]
 pub struct ParentRef {
     pub stream_id: u32,
     pub epoch: u32,

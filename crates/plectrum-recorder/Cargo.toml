@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 plectrum-wire.workspace = true
+clap.workspace = true
 libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true

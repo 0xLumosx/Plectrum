@@ -115,6 +115,66 @@ fn three_carriers_preserve_the_hand_calculation() {
 }
 
 #[test]
+fn legacy_shared_clock_override_requires_consistent_capture_metadata() {
+    let (legacy, frames) = input(CONFIG, CSV, Format::Csv);
+    let mut recorded = legacy.clone();
+    recorded.clocks[0].clock_domain = "host_monotonic".into();
+    recorded.clocks[0].ref_domain = "host_monotonic".into();
+    for stream in &mut recorded.streams {
+        stream.clock_domain = "host_monotonic".into();
+    }
+    let analyze = |run: &Run| {
+        let mut bytes = Cursor::new(Vec::new());
+        write_mcap(&mut bytes, run, &frames, Some(&health(run))).unwrap();
+        analyze_mcap(bytes.get_ref().as_slice(), Some(legacy.clone()), false)
+    };
+    let report = analyze(&recorded).unwrap();
+    assert_eq!(report.clocks[0].clock_domain, "host_monotonic");
+    check(&report);
+
+    for key in ["role", "unit", "frame", "clock_domain"] {
+        let mut changed = recorded.clone();
+        let command = &mut changed.streams[3];
+        match key {
+            "role" => command.role = Role::Feedback,
+            "unit" => command.unit = "rad".into(),
+            "frame" => command.frame = "other".into(),
+            "clock_domain" => command.clock_domain = "other".into(),
+            _ => unreachable!(),
+        }
+        assert!(
+            analyze(&changed)
+                .unwrap_err()
+                .to_string()
+                .contains("command channel metadata differs from run_config"),
+            "{key}"
+        );
+    }
+    recorded.clocks.push(ClockDomain {
+        clock_domain_id: 7,
+        clock_domain: "other".into(),
+        ref_domain: "other".into(),
+        offset_ns: 0,
+        uncertainty_ns: 0,
+        t_sample_ns: 1,
+    });
+    assert!(
+        analyze(&recorded)
+            .unwrap_err()
+            .to_string()
+            .contains("expected a single shared clock domain")
+    );
+    recorded.streams[3].clock_domain_id = 7;
+    recorded.streams[3].clock_domain = "other".into();
+    assert!(
+        analyze(&recorded)
+            .unwrap_err()
+            .to_string()
+            .contains("command channel metadata differs from run_config")
+    );
+}
+
+#[test]
 fn line_12_removed_and_per_stage_clock() {
     let r = diagnose(input(
         CONFIG,

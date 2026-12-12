@@ -5,6 +5,8 @@ use anyhow::{Context, bail};
 use serde::de::DeserializeOwned;
 use std::io::BufRead;
 
+pub const SHARED_MONOTONIC: &str = "shared_monotonic";
+
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Geometry {
@@ -76,7 +78,7 @@ impl Config {
         for (i, name) in self.stages.into_iter().enumerate() {
             let id = i as u32 + 1;
             let (clock_domain_id, clock_domain) = if shared {
-                (0, "shared_monotonic".to_owned())
+                (0, SHARED_MONOTONIC.to_owned())
             } else {
                 (id, name.clone())
             };

@@ -8,7 +8,8 @@ anyhow.workspace = true
 serde_json.workspace = true
 plectrum-model.workspace = true
 plectrum-core.workspace = true
-clap = { version = "4", features = ["derive"] }
+plectrum-recorder.workspace = true
+clap.workspace = true
 
 [[bin]]
 name = "plectrum"

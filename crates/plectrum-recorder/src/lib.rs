@@ -1,8 +1,10 @@
 //! POSIX SHM sidecar. Poll periodically, stop producers, then call finish.
 //! Dropping the recorder without finish never emits a finalized health record.
 #![deny(unsafe_code)]
+mod command;
 #[allow(unsafe_code)]
 mod shm;
+pub use command::RecordArgs;
 use mcap::{Writer, records::MessageHeader};
 use plectrum_wire::*;
 use shm::{Segment, monotonic_ns};
@@ -29,6 +31,7 @@ pub struct Recorder {
     session_epoch: u64,
     writer: Output,
     schema: u16,
+    clock_channel: u16,
     health_channel: u16,
     registered: usize,
     streams: [Option<(StreamRegEntry, u16)>; MAX_STREAMS + 1],
@@ -108,19 +111,7 @@ impl Recorder {
         if let Some(config) = config {
             json(&mut writer, cfg, &config)?;
         }
-        let clock = json_channel(&mut writer, "/plectrum/clock_sync", CLOCK_SCHEMA)?;
-        json(
-            &mut writer,
-            clock,
-            &ClockSync {
-                clock_domain_id: 0,
-                clock_domain: "host_monotonic".into(),
-                ref_domain: "host_monotonic".into(),
-                offset_ns: 0,
-                uncertainty_ns: 0,
-                t_sample_ns: monotonic_ns(),
-            },
-        )?;
+        let clock_channel = json_channel(&mut writer, "/plectrum/clock_sync", CLOCK_SCHEMA)?;
         let health_channel = json_channel(&mut writer, "/plectrum/capture_health", HEALTH_SCHEMA)?;
         writer.flush()?;
         Ok(Self {
@@ -129,6 +120,7 @@ impl Recorder {
             session_epoch,
             writer,
             schema,
+            clock_channel,
             health_channel,
             registered: 0,
             streams: [None; MAX_STREAMS + 1],
@@ -153,6 +145,26 @@ impl Recorder {
                 continue;
             }
             let channel = add_stream(&mut self.writer, self.schema, &r)?;
+            if !self
+                .streams
+                .iter()
+                .flatten()
+                .any(|(prev, _)| prev.clock_domain_id == r.clock_domain_id)
+            {
+                let name = text(&r.clock_domain).unwrap();
+                json(
+                    &mut self.writer,
+                    self.clock_channel,
+                    &ClockSync {
+                        clock_domain_id: r.clock_domain_id,
+                        clock_domain: name.into(),
+                        ref_domain: name.into(),
+                        offset_ns: 0,
+                        uncertainty_ns: 0,
+                        t_sample_ns: monotonic_ns(),
+                    },
+                )?;
+            }
             self.streams[r.stream_id as usize] = Some((r, channel));
         }
         Ok(())
@@ -220,8 +232,8 @@ impl Recorder {
             stream_id: h.stream_id,
             name: text(&r.name).unwrap().into(),
             epoch: h.epoch,
-            produced_first_seq: h.seq,
-            produced_last_seq: h.seq,
+            produced_first_seq: Some(h.seq),
+            produced_last_seq: Some(h.seq),
             produced_count: 0,
             probe_dropped_count: 0,
             consumed_count: 0,
@@ -230,7 +242,7 @@ impl Recorder {
         });
         let Some(produced) = h
             .seq
-            .checked_sub(stats.produced_first_seq)
+            .checked_sub(stats.produced_first_seq.unwrap())
             .and_then(|n| n.checked_add(1))
         else {
             return Ok(false);
@@ -246,14 +258,14 @@ impl Recorder {
         if gap != 0 {
             stats
                 .seq_gaps
-                .push([stats.produced_last_seq + 1, h.seq - 1]);
+                .push([stats.produced_last_seq.unwrap() + 1, h.seq - 1]);
             // Invalid slots can create gaps too. Never debit more drops than
             // the producer has actually reported on this lane.
             let drops = gap.min(self.shm.drops(lane).saturating_sub(lane_stats.attributed));
             stats.probe_dropped_count += drops;
             lane_stats.attributed += drops;
         }
-        stats.produced_last_seq = h.seq;
+        stats.produced_last_seq = Some(h.seq);
         stats.produced_count = produced;
         stats.consumed_count += 1;
         let message = MessageHeader {
@@ -289,12 +301,13 @@ impl Recorder {
                 && let Some(key) = lane.first
             {
                 let s = self.stats.get_mut(&key).unwrap();
+                let previous = s.produced_last_seq.unwrap();
                 if let (Some(last), Some(count)) = (
-                    s.produced_last_seq.checked_add(tail),
+                    previous.checked_add(tail),
                     s.produced_count.checked_add(tail),
                 ) {
-                    s.seq_gaps.push([s.produced_last_seq + 1, last]);
-                    s.produced_last_seq = last;
+                    s.seq_gaps.push([previous + 1, last]);
+                    s.produced_last_seq = Some(last);
                     s.produced_count = count;
                     s.probe_dropped_count += tail;
                     continue;
