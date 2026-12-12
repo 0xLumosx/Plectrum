@@ -1,0 +1,110 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: "1.100.1"
+
+jobs:
+  binaries:
+    name: Build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build on the target architecture
+        shell: bash
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          test "$(rustc -vV | sed -n 's/^host: //p')" = "$TARGET"
+          cargo build --release --target "$TARGET" -p plectrum-cli
+      - name: Assemble the distribution
+        shell: bash
+        run: |
+          archive="plectrum-$TARGET"
+          staging="target/release-staging/$archive"
+          mkdir -p "$staging/include/plectrum" "$staging/skills" dist
+          cp "target/$TARGET/release/plectrum" "$staging/"
+          cp include/plectrum/plectrum_probe.h "$staging/include/plectrum/"
+          cp -R skills/plectrum "$staging/skills/"
+          cp LICENSE-MIT LICENSE-APACHE "$staging/"
+          tar -czf "dist/$archive.tar.gz" -C target/release-staging "$archive"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/plectrum-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  agensi:
+    name: Build and verify the Agensi Skill
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Pack and verify in both modes
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          cargo build --release -p plectrum-cli
+          cargo run -p xtask -- pack-agensi --out target/agensi/plectrum-diagnostics.zip
+          cargo run -p xtask -- verify-agensi --zip target/agensi/plectrum-diagnostics.zip --plectrum-bin target/release/plectrum
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-agensi
+          path: target/agensi/plectrum-diagnostics.zip
+          if-no-files-found: error
+
+  artifacts:
+    name: Checksum and publish release assets
+    needs: [binaries, agensi]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Checksum every release asset
+        working-directory: dist
+        run: |
+          LC_ALL=C sha256sum plectrum-*.tar.gz plectrum-diagnostics.zip > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-checksums
+          path: dist/SHA256SUMS
+          if-no-files-found: error
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.tar.gz dist/plectrum-diagnostics.zip dist/SHA256SUMS --clobber
+          else
+            gh release create "$TAG" dist/*.tar.gz dist/plectrum-diagnostics.zip dist/SHA256SUMS --verify-tag --generate-notes
+          fi

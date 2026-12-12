@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: "1.100.1"
+
+jobs:
+  quality:
+    name: Quality (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            digest_arch: x86_64
+          - runner: ubuntu-24.04-arm
+            digest_arch: aarch64
+          # The macos-14 hosted runner was retired on 2026-11-02.
+          - runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Set up Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - name: C11, C++17 and C++20 probes
+        run: cmake -B build && cmake --build build && ctest --test-dir build --output-on-failure
+      - name: Verify the Agensi package in both modes
+        run: |
+          cargo build --release -p plectrum-cli
+          export PATH="$PWD/target/release:$PATH"
+          cargo run -p xtask -- pack-agensi
+          cargo run -p xtask -- verify-agensi --zip target/agensi/plectrum-diagnostics.zip --plectrum-bin target/release/plectrum
+      - name: Hash engine JSON verbatim
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          engine="$PWD/target/release/plectrum"
+          fixture="$PWD/benchmark/scenarios/arm_hand_cup_knockover"
+          mkdir -p target/determinism
+          cd target/determinism
+          "$engine" --format json demo > demo.json
+          "$engine" --format json diagnose "$fixture/baseline.mcap" > diagnose-baseline.json
+          "$engine" --format json diagnose "$fixture/candidate.mcap" > diagnose-candidate.json
+          status=0
+          "$engine" --format json compare "$fixture/baseline.mcap" "$fixture/candidate.mcap" \
+            --fail-on regression > compare.json || status=$?
+          test "$status" -eq 3
+          sha256sum demo.json diagnose-baseline.json diagnose-candidate.json compare.json > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: determinism-${{ matrix.digest_arch }}
+          path: target/determinism/SHA256SUMS
+          if-no-files-found: error
+
+  determinism:
+    name: Compare Linux x86_64 and aarch64 JSON digests
+    needs: quality
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: determinism-*
+          path: digests
+      - run: diff -u digests/determinism-x86_64/SHA256SUMS digests/determinism-aarch64/SHA256SUMS

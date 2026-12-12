@@ -9,6 +9,7 @@ members = [
     "crates/plectrum-compare",
     "crates/plectrum-cli",
     "crates/plectrum-py",
+    "xtask",
 ]
 resolver = "3"
 

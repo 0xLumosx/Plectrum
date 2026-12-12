@@ -1,0 +1,15 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+regex = "1"
+serde_json.workspace = true
+sha2 = "0.10"
+tempfile = "3"
+yaml-rust2 = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
