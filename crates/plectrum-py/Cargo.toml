@@ -1,0 +1,20 @@
+[package]
+name = "plectrum-py"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+extension-module = ["pyo3/extension-module"]
+
+[dependencies]
+plectrum-compare.workspace = true
+plectrum-core.workspace = true
+plectrum-model.workspace = true
+pyo3 = "0.25.1"
+serde_json.workspace = true
+
+[dev-dependencies]
+pyo3 = { version = "0.25.1", features = ["auto-initialize"] }

@@ -1,0 +1,50 @@
+{
+  "clean_episode": {
+    "safety_limiter": {
+      "by_design_samples": 0,
+      "contract_violations": 0,
+      "explained_by_contract": false
+    },
+    "capture_complete": true,
+    "cycle_status": "pass",
+    "command_tracking": "pass",
+    "max_command_error_rad": 0.0,
+    "findings": []
+  },
+  "clipped_dirty_label_episode": {
+    "safety_limiter": {
+      "by_design_samples": 79,
+      "contract_violations": 0,
+      "explained_by_contract": true
+    },
+    "capture_complete": true,
+    "cycle_status": "fail",
+    "command_tracking": "fail",
+    "max_command_error_rad": 0.158,
+    "findings": [
+      {
+        "code": "tracking_error_exceeded",
+        "stage": "safety_limiter",
+        "explained_by_contract": true
+      }
+    ]
+  },
+  "fault_overspeed_episode": {
+    "safety_limiter": {
+      "by_design_samples": 0,
+      "contract_violations": 1,
+      "explained_by_contract": false
+    },
+    "capture_complete": true,
+    "cycle_status": "fail",
+    "command_tracking": "pass",
+    "max_command_error_rad": 0.0,
+    "findings": [
+      {
+        "code": "contract_overspeed",
+        "stage": "safety_limiter",
+        "explained_by_contract": false
+      }
+    ]
+  }
+}

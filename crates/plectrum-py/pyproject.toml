@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.8,<2"]
+build-backend = "maturin"
+
+[project]
+name = "plectrum-py"
+description = "Python bindings for Plectrum trace diagnostics and replay comparison"
+readme = "README.md"
+requires-python = ">=3.9"
+dynamic = ["version"]
+
+[tool.maturin]
+features = ["extension-module"]
+module-name = "plectrum_py"
