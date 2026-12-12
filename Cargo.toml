@@ -5,6 +5,7 @@ members = [
     "crates/plectrum-recorder",
     "crates/plectrum-model",
     "crates/plectrum-core",
+    "crates/plectrum-compare",
     "crates/plectrum-cli",
 ]
 resolver = "3"
