@@ -1,0 +1,28 @@
+# Rust / Cargo
+/target/
+
+# C / C++ / CMake build artifacts
+/build/
+/cmake-build-*/
+*.o
+*.a
+*.so
+*.dylib
+
+# Python / PyO3 / Maturin
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+*.egg-info/
+.pytest_cache/
+
+# Packaging & Test Outputs
+/artifacts/
+*.plectrum-overlay.mcap
+/plectrum-diagnostics.zip
+
+# macOS / Editor
+.DS_Store
+.idea/
+.vscode/
